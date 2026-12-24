@@ -144,17 +144,21 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       requestAnimationFrame(()=>{ if(!cancelled) map.invalidateSize(); });
       onResizeRef.current=()=>map.invalidateSize();
       window.addEventListener("resize",onResizeRef.current);
-      if(typeof ResizeObserver!=="undefined"&&ref.current){ resizeObsRef.current=new ResizeObserver(()=>map.invalidateSize()); resizeObsRef.current.observe(ref.current); }
+      if(typeof ResizeObserver!=="undefined"&&ref.current){ resizeObsRef.current=new ResizeObserver(()=>map.invalidateSize({animate:false})); resizeObsRef.current.observe(ref.current); }
     })();
     return ()=>{ cancelled=true; if(onResizeRef.current) window.removeEventListener("resize",onResizeRef.current); if(resizeObsRef.current){ resizeObsRef.current.disconnect(); resizeObsRef.current=null; } };
   },[viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // full-screen expand: resync tiles after the container settles (100ms), Esc exits
   useEffect(()=>{
-    const t=setTimeout(()=>{ mapRef.current?.invalidateSize(); },100);
+    // Resync immediately and after layout settles (150ms/350ms) so tiles fill the
+    // viewport on expand and collapse with no blank/gray gap; container ResizeObserver below covers later resizes.
+    mapRef.current?.invalidateSize({animate:false});
+    const t1=setTimeout(()=>{ mapRef.current?.invalidateSize({animate:false}); },150);
+    const t2=setTimeout(()=>{ mapRef.current?.invalidateSize({animate:false}); },350);
     const onKey=(e:KeyboardEvent)=>{ if(e.key==="Escape") setIsExpanded(false); };
     window.addEventListener("keydown",onKey);
-    return ()=>{ clearTimeout(t); window.removeEventListener("keydown",onKey); };
+    return ()=>{ clearTimeout(t1); clearTimeout(t2); window.removeEventListener("keydown",onKey); };
   },[isExpanded]);
 
   // base-layer switcher (LAYERS panel pill)
@@ -189,14 +193,14 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   const activeStateTenants=(tenants||[]).filter((t:any)=>t.tenant_type==="state_master");
   const demoUnassigned=!!(isHqSwitcher&&hqDemoCode&&!activeStateTenants.some((t:any)=>String(t.state_code||"").toUpperCase()===hqDemoCode));
   const pillLabel=isHqSwitcher?(pillTenant?pillTenant.name:hqDemoCode?(STATE_NAMES[hqDemoCode]||hqDemoCode):"All 48 States (HQ)"):String(view.label||"").replace(/ — HQ preview$/,"");
-  return <section className={isExpanded?"fixed inset-0 z-50 w-screen h-screen bg-slate-950 overflow-hidden":"rounded-lg overflow-hidden border border-[#0F172A] shadow-sm w-full max-w-full overflow-x-hidden"}>
+  return <section className={isExpanded?"fixed inset-0 z-50 w-screen h-screen bg-slate-950 flex flex-col overflow-hidden":"rounded-lg overflow-hidden border border-[#0F172A] shadow-sm w-full max-w-full overflow-x-hidden"}>
     <style>{`
       .veloz-sat-darken{filter:brightness(0.76) contrast(1.12)}
       .veloz-trans-pop{filter:saturate(2.1) brightness(1.28) contrast(1.22)}
       .leaflet-container{background:#0B1220;font-family:inherit}
     `}</style>
     <div className={isExpanded?"relative h-full":"relative"}>
-      <div ref={ref} className={isExpanded?"h-full w-full max-w-full z-0":"h-[max(540px,55vh)] w-full max-w-full z-0"}/>
+      <div ref={ref} style={{height:isExpanded?"100vh":undefined,width:"100%"}} className={isExpanded?"h-full w-full max-w-full z-0":"h-[max(540px,55vh)] w-full max-w-full z-0"}/>
       <div className="absolute left-3 top-1/2 -translate-y-1/2 z-[1000] flex flex-col overflow-hidden rounded-md border border-white/25 bg-[#0F172A]/95 shadow-lg" role="group" aria-label="Map zoom">
         <button type="button" aria-label="Zoom in" onClick={()=>mapRef.current?.zoomIn()} className="w-9 h-9 text-white text-lg font-bold leading-none hover:bg-white/15">+</button>
         <button type="button" aria-label="Zoom out" onClick={()=>mapRef.current?.zoomOut()} className="w-9 h-9 text-white text-lg font-bold leading-none border-t border-white/20 hover:bg-white/15">−</button>
