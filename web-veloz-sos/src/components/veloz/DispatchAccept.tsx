@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Btn, Card, HeaderBar, inputCls, labelCls } from "./ui";
 import { IncidentChat } from "./IncidentChat";
-import { ISSUES, STATUS_LABEL, money } from "@/lib/veloz-utils";
+import { ISSUES, PASSENGER_SERVICES, STATUS_LABEL, money } from "@/lib/veloz-utils";
 
 export function DispatchAccept({token}:{token:string}){
   const [data,setData]=useState<any>(null); const [err,setErr]=useState(""); const [eta,setEta]=useState(30); const [busy,setBusy]=useState(false);
@@ -12,7 +12,7 @@ export function DispatchAccept({token}:{token:string}){
   async function act(body:any){ setBusy(true); try{ const r=await fetch(body.url||"/api/dispatch-accept",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body.payload)}); const j:any=await r.json(); if(!r.ok) throw new Error(j.error||"Failed"); await load(); }catch(e:any){ setErr(e.message); } finally{ setBusy(false); } }
   async function submitEstimate(){ setEstMsg(""); setBusy(true); try{ const fd=new FormData(); fd.set("token",token); fd.set("description",est.description); fd.set("amount",est.amount); if(photo) fd.set("photo",photo); const r=await fetch("/api/estimate",{method:"POST",body:fd}); const j:any=await r.json(); if(!r.ok) throw new Error(j.error); setEstMsg(`Estimate recorded. Running total on this incident: ${money(j.total)}${j.estimate.approval_status==="awaiting_dispatcher"?" — awaiting dispatcher approval":""}`); setEst({description:"",amount:""}); setPhoto(null); await load(); }catch(e:any){ setEstMsg(e.message);} finally{ setBusy(false);} }
 
-  const issue=ISSUES.find(i=>i.id===data?.incident?.issue_type);
+  const issue=[...ISSUES,...PASSENGER_SERVICES].find(i=>i.id===data?.incident?.issue_type);
   return <div className="min-h-screen bg-[#F3F5F9]"><HeaderBar right={<span className="text-sm text-slate-300">Dispatch link</span>} />
   <main className="max-w-xl mx-auto px-4 py-6 space-y-4">
     {err&&<Card className="p-6 text-center"><p className="text-red-700 font-semibold">{err}</p><p className="text-sm text-slate-500 mt-1">If this is urgent, call dispatch.</p></Card>}

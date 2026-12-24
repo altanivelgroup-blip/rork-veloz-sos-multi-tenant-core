@@ -68,7 +68,7 @@ export function AppShell({mode}:{mode:"console"|"driver"}){
             <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={form.hasTrailer} onChange={e=>setForm({...form,hasTrailer:e.target.checked})}/> Usually pulling a trailer</label>
             <p className="text-[11px] text-slate-400">Optional card on file for the $150 flat commercial SOS dispatch — Stripe is not connected yet, so no card is taken or charged today.</p></>}
             {kind==="consumer_driver"&&<><div><label className={labelCls}>Vehicle</label><select className={inputCls} value={form.vehicleType} onChange={e=>setForm({...form,vehicleType:e.target.value})}><option value="car">Car</option><option value="suv">SUV</option><option value="light_pickup">Light Pickup</option></select></div>
-            <p className="text-[11px] text-slate-400">Free nationwide roadside SOS. Dispatch is $35–$50 pay-per-use (or state corridor assistance) — charged only once payments are connected.</p></>}
+            <p className="text-[11px] text-slate-400">Free nationwide roadside SOS. Dispatch is a $45 passenger / $150 commercial coordination fee (or state corridor assistance) — charged only once payments are connected.</p></>}
           </>}</>}
           <div><label className={labelCls}>Email</label><input className={inputCls} type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} required/></div>
           <div><label className={labelCls}>Password</label><input className={inputCls} type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} required/></div>

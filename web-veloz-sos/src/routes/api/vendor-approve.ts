@@ -17,7 +17,7 @@ export const Route = createFileRoute("/api/vendor-approve")({ server:{ handlers:
   if(!d.coi_expiry||new Date(d.coi_expiry)<=new Date()) return json({error:"Insurance certificate is expired"},400);
   const locked=capRateCard(d.locked_rate_card||{});
   const {error}=await s.from("vendors").update({company_name:d.company_name,phone:d.phone,city:d.city,state:d.state,zip:d.zip,
-    service_types:d.service_types,coverage_radius_miles:d.coverage_radius_miles,can_tow_attached_trailer:d.can_tow_attached_trailer,
+    service_types:d.service_types,vehicle_tier:["commercial","light_duty","both"].includes(d.vehicle_tier)?d.vehicle_tier:"commercial",coverage_radius_miles:d.coverage_radius_miles,can_tow_attached_trailer:d.can_tow_attached_trailer,
     locked_rate_card:locked,coi_expiry:d.coi_expiry,w9_path:d.w9_path,coi_path:d.coi_path,
     auto_liability_1m:d.auto_liability_1m,general_liability_1m:d.general_liability_1m,onhook_cargo_100k:d.onhook_cargo==="yes",
     sms_consent:!!d.sms_consent,identity_confirmed:true,identity_note:b.note||"Confirmed by HQ call",status:"approved",lat:d.lat??undefined,lng:d.lng??undefined}).eq("id",sub.vendor_id);

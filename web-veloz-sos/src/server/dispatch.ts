@@ -9,7 +9,8 @@ export async function runDispatch(s:any, inc:any, roundIn?:number){
   const {data:tenant}=await s.from("tenants").select("*").eq("id",inc.tenant_id).maybeSingle();
   const {data:vendors}=await s.from("vendors").select("*").eq("status","approved");
   const round=Number(roundIn||1);
-  const eligible=(v:any)=> v.service_types?.includes(inc.issue_type) && v.lat!=null && v.coi_expiry && new Date(v.coi_expiry)>new Date();
+  const pool = inc.driver_tier==="consumer"?["light_duty","both"]:["commercial","both"];
+  const eligible=(v:any)=> v.service_types?.includes(inc.issue_type) && pool.includes(v.vehicle_tier||"commercial") && v.lat!=null && v.coi_expiry && new Date(v.coi_expiry)>new Date();
   const withDist=(list:any[])=>list.filter(eligible).map((v:any)=>({...v,_dist:miles(inc.lat,inc.lng,v.lat,v.lng)})).filter((v:any)=>v._dist<=Number(v.coverage_radius_miles||50)).sort((a:any,c:any)=>a._dist-c._dist);
   let chosen:any[]=[]; let note="";
   if(tenant?.tenant_type==="county_sub"){
@@ -45,6 +46,6 @@ export async function runDispatch(s:any, inc:any, roundIn?:number){
       });
     }
   }
-  await s.from("incident_logs").insert({incident_id:inc.id,actor:"System",message:`Dispatch round ${round}: offered to ${out.length} vendor(s) via VelozOS messaging${twilio?"":" (SMS not connected — vendors reached in-app or by call)"}`});
+  await s.from("incident_logs").insert({incident_id:inc.id,actor:"System",message:`Dispatch round ${round} (${inc.driver_tier==="consumer"?"light-duty passenger network":"commercial Class 3–8 network"}): offered to ${out.length} vendor(s) via VelozOS messaging${twilio?"":" (SMS not connected — vendors reached in-app or by call)"}`});
   return {matches:out, texting:twilio, note};
 }

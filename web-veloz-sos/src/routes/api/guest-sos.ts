@@ -28,7 +28,7 @@ export const Route = createFileRoute("/api/guest-sos")({ server:{ handlers:{ POS
     const tenantId=await ensureGuestTenant(s);
     const tier=b.driver_tier==="commercial"?"commercial":"consumer";
     const payload:any={ client_id:clientId, tenant_id:tenantId, driver_id:null, driver_name:"Guest driver", driver_phone:phone, phone_verified:false,
-      driver_tier:tier, dispatch_fee_amount: tier==="commercial"?150:35,
+      driver_tier:tier, dispatch_fee_amount: tier==="commercial"?150:45,
       lat:b.lat??null, lng:b.lng??null, accuracy_m:b.accuracy_m??null, heading_deg:b.heading_deg??null, speed_mps:b.speed_mps??null,
       captured_at:b.captured_at||new Date().toISOString(), gps_verified:b.lat!=null,
       highway:b.highway||null, milepost:b.milepost||null, issue_type:b.issue_type||null, has_trailer:b.has_trailer??null, status:"sos_received" };

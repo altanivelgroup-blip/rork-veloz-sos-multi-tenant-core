@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, type Profile } from "@/lib/supabase";
-import { INCIDENT_FLOW, ISSUES, STATUS_LABEL } from "@/lib/veloz-utils";
+import { INCIDENT_FLOW, ISSUES, PASSENGER_SERVICES, STATUS_LABEL } from "@/lib/veloz-utils";
 import { Badge, Btn, Call911, Card, HeaderBar } from "./ui";
 import { IncidentChat } from "./IncidentChat";
 
@@ -14,6 +14,7 @@ function saveQ(q:QueueItem[]){ localStorage.setItem(QKEY,JSON.stringify(q)); }
 export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:()=>void;guest?:boolean}){
   const isGuest=!!guest||!profile.id;
   const driverTier = profile.role==="commercial_driver"?"commercial":profile.role==="consumer_driver"?"consumer":profile.patrol_unit_id?"gov_patrol":"commercial";
+  const issueOptions = driverTier==="consumer"?PASSENGER_SERVICES:ISSUES;
   const [guestPhone,setGuestPhone]=useState(()=>{ try{ return localStorage.getItem("veloz-guest-phone")||""; }catch{ return ""; } });
   const [phase,setPhase]=useState<"guestphone"|"ready"|"countdown"|"capturing"|"sending"|"queued"|"manual"|"issue"|"tracker">(isGuest&&!guestPhone&&!loadQ().length?"guestphone":"ready");
   const [count,setCount]=useState(3); const [fix,setFix]=useState<Fix|null>(null);
@@ -58,7 +59,7 @@ export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:(
     setPhase("sending"); setMsg("Sending your SOS…");
     const client_id=crypto.randomUUID();
     const payload:any={ client_id, tenant_id:profile.tenant_id, driver_id:profile.id||null, driver_name:isGuest?"Guest driver":(profile.display_name||profile.email), driver_phone:profile.phone||guestPhone||"",
-      driver_tier:driverTier, has_trailer:profile.has_trailer_default??null,
+      driver_tier:driverTier, dispatch_fee_amount: driverTier==="commercial"?150:driverTier==="consumer"?45:null, has_trailer:profile.has_trailer_default??null,
       lat:best?.lat??null, lng:best?.lng??null, accuracy_m:best?.accuracy??null, heading_deg:best?.heading, speed_mps:best?.speed,
       captured_at:best?.at??new Date().toISOString(), gps_verified:!!best, highway:manualData?.highway||null, milepost:manualData?.mile||null, status:"sos_received" };
     if(isGuest){
@@ -176,15 +177,15 @@ export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:(
         <Badge tone="amber">Not sent yet</Badge>
         <h2 className="text-xl font-extrabold mt-3">Saved on this phone</h2>
         <p className="text-sm text-slate-600 mt-1">No signal right now. This SOS will retry automatically while this page stays open. Each SOS has a unique ID, so retries can't create duplicates.</p>
-        <div className="grid grid-cols-2 gap-2 mt-5">{ISSUES.slice(0,4).map(i=><Btn key={i.id} color="ghost" onClick={()=>pickIssue(i.id)}>{i.label}</Btn>)}</div>
-        <div className="grid grid-cols-2 gap-2 mt-2">{ISSUES.slice(4).map(i=><Btn key={i.id} color="ghost" onClick={()=>pickIssue(i.id)}>{i.label}</Btn>)}</div>
+        <div className="grid grid-cols-2 gap-2 mt-5">{issueOptions.slice(0,4).map(i=><Btn key={i.id} color="ghost" onClick={()=>pickIssue(i.id)}>{i.label}</Btn>)}</div>
+        <div className="grid grid-cols-2 gap-2 mt-2">{issueOptions.slice(4).map(i=><Btn key={i.id} color="ghost" onClick={()=>pickIssue(i.id)}>{i.label}</Btn>)}</div>
       </Card>}
 
       {phase==="issue"&&<Card className="p-6">
         <Badge tone="green">SOS received</Badge>
         <h2 className="text-xl font-extrabold mt-2 text-[#0F172A]">What do you need?</h2>
         <p className="text-xs text-slate-500">Highway and milepost are looked up separately and never delay your SOS.</p>
-        <div className="grid grid-cols-2 gap-2 mt-4">{ISSUES.map(i=><Btn key={i.id} color="ghost" onClick={()=>pickIssue(i.id, incident?.has_trailer??false)}>{i.label}</Btn>)}</div>
+        <div className="grid grid-cols-2 gap-2 mt-4">{issueOptions.map(i=><Btn key={i.id} color="ghost" onClick={()=>pickIssue(i.id, incident?.has_trailer??false)}>{i.label}</Btn>)}</div>
         <label className="flex items-center gap-2 mt-4 text-sm font-medium"><input type="checkbox" checked={!!incident?.has_trailer} onChange={e=>setIncident({...incident,has_trailer:e.target.checked})}/> Attached trailer</label>
       </Card>}
 
@@ -197,7 +198,7 @@ export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:(
         </div>
         {vendor?.phone&&<div className="grid grid-cols-2 gap-2 mt-4"><a href={`tel:${vendor.phone}`} className="text-center bg-[#2563EB] text-white rounded-md py-2.5 font-semibold">Call responder</a><a href={`sms:${vendor.phone}`} className="text-center bg-white border border-slate-300 rounded-md py-2.5 font-semibold">Text</a></div>}
         {incident.lat!=null&&<p className="text-xs text-slate-400 mt-3">Map preview: your pin is at {incident.lat.toFixed(5)}, {incident.lng.toFixed(5)}{incident.accuracy_m?` (±${Math.round(incident.accuracy_m)} m)`:""}.</p>}
-        {incident.driver_tier&&<p className="text-xs text-slate-400 mt-1">Driver type: {incident.driver_tier==="commercial"?"Commercial ($150 dispatch fee, not charged until payments are connected)":incident.driver_tier==="consumer"?"Consumer motorist ($35–$50 pay-per-use, not charged until payments are connected)":"Government patrol"}{isGuest&&" · phone unverified"}</p>}
+        {incident.driver_tier&&<p className="text-xs text-slate-400 mt-1">Driver type: {incident.driver_tier==="commercial"?"Commercial ($150 dispatch fee, not charged until payments are connected)":incident.driver_tier==="consumer"?"Consumer motorist ($45 passenger coordination fee, not charged until payments are connected)":"Government patrol"}{isGuest&&" · phone unverified"}</p>}
       </Card>}
 
       {phase==="tracker"&&incident?.id&&!isGuest&&<IncidentChat incidentId={incident.id}/>}

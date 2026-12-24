@@ -964,6 +964,7 @@ export type Database = {
           state: string | null
           status: string
           updated_at: string
+          vehicle_tier: string
           vesn_id: string | null
           w9_path: string | null
           zip: string | null
@@ -993,6 +994,7 @@ export type Database = {
           state?: string | null
           status?: string
           updated_at?: string
+          vehicle_tier?: string
           vesn_id?: string | null
           w9_path?: string | null
           zip?: string | null
@@ -1021,6 +1023,7 @@ export type Database = {
           state?: string | null
           status?: string
           updated_at?: string
+          vehicle_tier?: string
           vesn_id?: string | null
           w9_path?: string | null
           zip?: string | null

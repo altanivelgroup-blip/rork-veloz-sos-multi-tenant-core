@@ -6,7 +6,7 @@ export const Route = createFileRoute("/api/vendor-register")({ server:{ handlers
   const form=await request.formData().catch(()=>null); if(!form) return json({error:"Expected a form upload"},400);
   const get=(k:string)=>String(form.get(k)||"");
   const data:any={ company_name:get("company_name"), phone:get("phone"), city:get("city"), state:get("state"), zip:get("zip"),
-    service_types:get("service_types").split(",").filter(Boolean), coverage_radius_miles:Number(get("coverage_radius_miles")||50),
+    vehicle_tier:get("vehicle_tier"), service_types:get("service_types").split(",").filter(Boolean), coverage_radius_miles:Number(get("coverage_radius_miles")||50),
     can_tow_attached_trailer:get("can_tow_attached_trailer")==="true", dispatch_phone_confirm:get("dispatch_phone_confirm")==="true",
     coi_expiry:get("coi_expiry"), auto_liability_1m:get("auto_liability_1m")==="true", general_liability_1m:get("general_liability_1m")==="true",
     onhook_cargo:get("onhook_cargo"), sms_consent:get("sms_consent")==="true",
@@ -14,6 +14,7 @@ export const Route = createFileRoute("/api/vendor-register")({ server:{ handlers
     agreement_text:get("agreement_text"), lat:get("lat")?Number(get("lat")):null, lng:get("lng")?Number(get("lng")):null };
   try{ data.locked_rate_card=capRateCard(JSON.parse(get("locked_rate_card")||"{}")); }catch{ return json({error:"Invalid rate card"},400); }
   if(!data.company_name||!data.phone) return json({error:"Company name and phone are required"},400);
+  if(!["commercial","light_duty","both"].includes(data.vehicle_tier)) return json({error:"Vehicle tier is required (commercial, light-duty, or both)"},400);
   if(!data.service_types.length) return json({error:"Choose at least one service"},400);
   if(!data.dispatch_phone_confirm) return json({error:"Confirm the 24/7 dispatch phone"},400);
   if(!data.coi_expiry||new Date(data.coi_expiry)<=new Date()) return json({error:"Insurance expiry must be in the future"},400);
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/api/vendor-register")({ server:{ handlers
   const vesn = vendor?.vesn_id || ("VESN-"+Math.random().toString(36).slice(2,6).toUpperCase());
   const identityConfirmed = !!get("private_token"); // HQ links carry a private code; the server route marks ID-only as not confirmed
   if(!vendor){
-    const {data:v,error}=await s.from("vendors").insert({vesn_id:vesn,company_name:data.company_name,phone:data.phone,city:data.city,state:data.state,zip:data.zip,status:"pending_review",lat:data.lat,lng:data.lng}).select("*").single();
+    const {data:v,error}=await s.from("vendors").insert({vesn_id:vesn,company_name:data.company_name,phone:data.phone,city:data.city,state:data.state,zip:data.zip,status:"pending_review",vehicle_tier:data.vehicle_tier,lat:data.lat,lng:data.lng}).select("*").single();
     if(error) return json({error:error.message},500); vendor=v;
   } else {
     await s.from("vendors").update({status:"pending_review"}).eq("id",vendor.id);

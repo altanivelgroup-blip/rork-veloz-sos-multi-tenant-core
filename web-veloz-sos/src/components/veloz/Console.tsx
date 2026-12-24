@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { IncidentChat } from "./IncidentChat";
 import { LiveOpsMap } from "./LiveOpsMap";
 import { supabase, type Profile, type Tenant } from "@/lib/supabase";
-import { ISSUES, INCIDENT_FLOW, STATUS_LABEL, haversineMiles, money, recovery, stateCostFor } from "@/lib/veloz-utils";
+import { ISSUES, PASSENGER_SERVICES, VEHICLE_TIERS, tierLabel, vehicleTierOf, inferVehicleTier, INCIDENT_FLOW, STATUS_LABEL, haversineMiles, money, recovery, stateCostFor } from "@/lib/veloz-utils";
 import { Badge, Btn, Card, Empty, HeaderBar, inputCls, labelCls } from "./ui";
 
 const TABS=["Command","Incidents","Vendors","Tenants","Billing","County recovery"] as const;
@@ -68,7 +68,7 @@ export function Console({profile,tenant,integrations,onSignOut}:{profile:Profile
       {msg&&<p className="bg-white border border-slate-200 rounded-lg px-4 py-3 text-sm flex justify-between">{msg}<button onClick={()=>setMsg("")} className="underline text-slate-400">dismiss</button></p>}
       {loading&&<p className="text-slate-500 text-sm">Loading…</p>}
       {tab==="Command"&&<CommandView incidents={scopeIncidents} open={open} patrols={patrols} vendors={vendors} sel={sel} setSel={setSel} logs={logs} ests={ests} advance={advance} runDispatch={runDispatch} decideEst={decideEst} readOnly={readOnly} profile={profile} tenant={tenant} reload={load} api={api} setMsg={setMsg} integrations={integrations} tenants={tenants} aids={aids} inspectTenant={inspectTenant} onProvisionState={(code:string,name:string)=>{setProvisionPrefill({name,state_code:code});setTab("Tenants");}}/>}
-      {tab==="Incidents"&&<Card className="p-0 overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-3">Status</th><th>Driver / unit</th><th>Tenant</th><th>Highway</th><th>Need</th><th>Responder</th><th>ETA</th><th>Fee</th><th></th></tr></thead><tbody>{scopeIncidents.map(i=><tr key={i.id} className="border-t"><td className="p-3"><Badge tone={i.status==="sos_received"?"red":i.status==="cleared"?"green":"blue"}>{STATUS_LABEL[i.status]}</Badge></td><td>{i.driver_name||"—"}</td><td>{i.tenants?.name}</td><td>{i.highway||"—"} {i.milepost||""}{!i.gps_verified&&<Badge tone="amber"> not GPS verified</Badge>}</td><td>{ISSUES.find(x=>x.id===i.issue_type)?.label||"Not picked yet"}</td><td>{i.vendors?.company_name||"Unassigned"}</td><td>{i.eta_at?new Date(i.eta_at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"—"}</td><td>{i.dispatch_fee_status}</td><td><button className="text-[#2563EB] font-semibold" onClick={()=>{setSel(i); setTab("Command");}}>Open</button></td></tr>)}</tbody></table>{!scopeIncidents.length&&<div className="p-6"><Empty>No incidents yet. Drivers open the Driver SOS page to send one.</Empty></div>}</Card>}
+      {tab==="Incidents"&&<Card className="p-0 overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-3">Status</th><th>Driver / unit</th><th>Tenant</th><th>Highway</th><th>Need</th><th>Responder</th><th>ETA</th><th>Fee</th><th></th></tr></thead><tbody>{scopeIncidents.map(i=><tr key={i.id} className="border-t"><td className="p-3"><Badge tone={i.status==="sos_received"?"red":i.status==="cleared"?"green":"blue"}>{STATUS_LABEL[i.status]}</Badge></td><td>{i.driver_name||"—"}</td><td>{i.tenants?.name}</td><td>{i.highway||"—"} {i.milepost||""}{!i.gps_verified&&<Badge tone="amber"> not GPS verified</Badge>}</td><td>{[...ISSUES,...PASSENGER_SERVICES].find(x=>x.id===i.issue_type)?.label||"Not picked yet"}</td><td>{i.vendors?.company_name||"Unassigned"}</td><td>{i.eta_at?new Date(i.eta_at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"—"}</td><td>{i.dispatch_fee_status}</td><td><button className="text-[#2563EB] font-semibold" onClick={()=>{setSel(i); setTab("Command");}}>Open</button></td></tr>)}</tbody></table>{!scopeIncidents.length&&<div className="p-6"><Empty>No incidents yet. Drivers open the Driver SOS page to send one.</Empty></div>}</Card>}
       {tab==="Vendors"&&<VendorsView vendors={vendors} submissions={submissions} profile={profile} reload={load} setMsg={setMsg} rotations={rotations} tenant={tenant}/>}
       {tab==="Tenants"&&<TenantsView tenants={tenants} profiles={profiles} profile={profile} tenant={tenant} reload={load} api={api} setMsg={setMsg} setTab={setTab} provisionPrefill={provisionPrefill}/>}
       {tab==="Billing"&&<BillingView profile={profile} tenant={tenant} tenants={tenants} incidents={incidents} counties={counties} integrations={integrations} reload={load} setMsg={setMsg} readOnly={readOnly}/>}
@@ -107,7 +107,7 @@ function CommandView(p:any){
         <div className="text-sm space-y-1">
           <p><b>Tenant:</b> {p.sel.tenants?.name}</p>
           <p><b>Location:</b> {p.sel.lat!=null?`${p.sel.lat.toFixed(5)}, ${p.sel.lng.toFixed(5)} (±${Math.round(p.sel.accuracy_m||0)} m)`:"No GPS"}{p.sel.highway?` · ${p.sel.highway} ${p.sel.milepost||""}`:""}</p>
-          <p><b>Need:</b> {ISSUES.find((x:any)=>x.id===p.sel.issue_type)?.label||"Not picked yet"} {p.sel.has_trailer?"· attached trailer":""}</p>
+          <p><b>Need:</b> {[...ISSUES,...PASSENGER_SERVICES].find((x:any)=>x.id===p.sel.issue_type)?.label||"Not picked yet"} {p.sel.has_trailer?"· attached trailer":""}</p>
           <p><b>Responder:</b> {p.sel.vendors?.company_name||"Unassigned"}</p>
           <p><b>Dispatch fee:</b> {p.sel.dispatch_fee_status} <span className="text-slate-400">(Stripe {p.integrations.stripe?"connected":"not connected"})</span></p>
           {p.sel.driver_phone&&<p><a className="text-[#2563EB]" href={`tel:${p.sel.driver_phone}`}>Call driver</a></p>}
@@ -143,9 +143,41 @@ function PatrolForm({tenants,profile,reload,setMsg}:any){
 }
 
 function VendorsView({vendors,submissions,profile,reload,setMsg,rotations,tenant}:any){
-  const [q,setQ]=useState(""); const [filter,setFilter]=useState("all"); const [identityNote,setIdentityNote]=useState<any>({});
-  const [newV,setNewV]=useState<any>({company_name:"",phone:"",city:"",state:"",service:"heavy_duty_towing",lat:"",lng:"",radius:50});
-  const list=vendors.filter((v:any)=>(filter==="all"||v.status===filter)&&(v.company_name.toLowerCase().includes(q.toLowerCase())||(v.city||"").toLowerCase().includes(q.toLowerCase())));
+  const [q,setQ]=useState(""); const [filter,setFilter]=useState("all"); const [tierFilter,setTierFilter]=useState("all"); const [identityNote,setIdentityNote]=useState<any>({});
+  const [newV,setNewV]=useState<any>({company_name:"",phone:"",city:"",state:"",service:"heavy_duty_towing",vehicle_tier:"commercial",lat:"",lng:"",radius:50});
+  const [csvMsg,setCsvMsg]=useState("");
+  const tierOk=(v:any)=> tierFilter==="all" ? true : tierFilter==="light_duty" ? vehicleTierOf(v)!=="commercial" : vehicleTierOf(v)!=="light_duty";
+  const list=vendors.filter((v:any)=>(filter==="all"||v.status===filter)&&tierOk(v)&&(v.company_name.toLowerCase().includes(q.toLowerCase())||(v.city||"").toLowerCase().includes(q.toLowerCase())));
+  async function importCsv(file:File){
+    setCsvMsg("Importing…");
+    try{
+      const text=await file.text();
+      const rows:string[][]=[]; let row:string[]=[],cell="",quoted=false;
+      for(let i=0;i<text.length;i++){ const ch=text[i],nx=text[i+1];
+        if(quoted){ if(ch==='"'&&nx==='"'){cell+='"';i++;} else if(ch==='"'){quoted=false;} else cell+=ch; }
+        else if(ch==='"'){quoted=true;} else if(ch===","){row.push(cell);cell="";} else if(ch==="\n"||ch==="\r"){ if(ch==="\r"&&nx==="\n")i++; row.push(cell);cell=""; if(row.some(c=>c.trim()!==""))rows.push(row); row=[]; } else cell+=ch; }
+      if(cell!==""||row.length){row.push(cell); if(row.some(c=>c.trim()!==""))rows.push(row);}
+      if(rows.length<2){ setCsvMsg("CSV needs a header row plus at least one vendor row."); return; }
+      const head=rows[0].map(h=>h.trim().toLowerCase().replace(/\s+/g,"_"));
+      const col=(names:string[])=>head.findIndex(h=>names.includes(h));
+      const ci={name:col(["company_name","company","name"]),phone:col(["phone","dispatch_phone"]),city:col(["city"]),state:col(["state"]),zip:col(["zip"]),svc:col(["service_types","services","service","service_type"]),tier:col(["vehicle_tier","tier","network"]),radius:col(["coverage_radius_miles","radius","coverage_radius"]),lat:col(["lat","latitude"]),lng:col(["lng","lon","longitude"])};
+      if(ci.name<0){ setCsvMsg("No company_name/company column found. Check the header row."); return; }
+      const out:any[]=[]; let skipped=0;
+      for(const r of rows.slice(1)){
+        const name=(r[ci.name]||"").trim(); if(!name){skipped++;continue;}
+        let svcs:string[]=[];
+        if(ci.svc>=0){ const raw=r[ci.svc]||""; svcs=raw.split(/[;|]/).map(x=>x.trim()).filter(Boolean); if(svcs.length===1&&svcs[0].includes(",")) svcs=svcs[0].split(",").map(x=>x.trim()).filter(Boolean); if(!svcs.length&&raw.trim()) svcs=[raw.trim()]; }
+        const tierRaw=ci.tier>=0?String(r[ci.tier]||"").trim().toLowerCase().replace(/[\s-]+/g,"_"):"";
+        const tier=["commercial","light_duty","both"].includes(tierRaw)?tierRaw:inferVehicleTier(svcs);
+        out.push({company_name:name,phone:ci.phone>=0?(r[ci.phone]||"").trim():"",city:ci.city>=0?(r[ci.city]||"").trim():"",state:ci.state>=0?(r[ci.state]||"").trim():"",zip:ci.zip>=0?(r[ci.zip]||"").trim():"",service_types:svcs,vehicle_tier:tier,coverage_radius_miles:ci.radius>=0?Number(r[ci.radius]||50):50,lat:ci.lat>=0&&r[ci.lat]?Number(r[ci.lat]):null,lng:ci.lng>=0&&r[ci.lng]?Number(r[ci.lng]):null,status:"imported"});
+      }
+      let added=0; const errs:string[]=[];
+      for(let i=0;i<out.length;i+=100){ const {error,count}=await supabase.from("vendors").insert(out.slice(i,i+100),{count:"exact"}); if(error) errs.push(error.message); else added+=(count??out.slice(i,i+100).length); }
+      // heavy-duty/diesel rows without an explicit tier were inferred commercial above; say so plainly
+      setCsvMsg(`Imported ${added} vendor(s) as imported (dispatch fallback only, <=100 mi). ${skipped} row(s) skipped without a company name.${errs.length?" Errors: "+errs.join("; "):""} Tier comes from vehicle_tier when present, otherwise inferred from services (heavy-duty/diesel = commercial).`);
+      reload();
+    }catch(e:any){ setCsvMsg("Import failed: "+e.message); }
+  }
   async function approve(sub:any,confirmed:boolean){ const r=await fetch("/api/vendor-approve",{method:"POST",headers:{Authorization:`Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,"Content-Type":"application/json"},body:JSON.stringify({submissionId:sub.id,action:"approve",identityConfirmed:confirmed||sub.identity_confirmed,note:identityNote[sub.id]||""})}); const j:any=await r.json(); setMsg(r.ok?"Vendor approved — rates locked.":j.error); if(r.ok) reload(); }
   async function askChanges(sub:any){ const r=await fetch("/api/vendor-approve",{method:"POST",headers:{Authorization:`Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,"Content-Type":"application/json"},body:JSON.stringify({submissionId:sub.id,action:"changes",note:identityNote[sub.id]||"Please update your submission."})}); const j:any=await r.json(); setMsg(r.ok?"Changes requested. Reopen link uses the submission's private code (see below).":j.error); if(r.ok) reload(); }
   return <div className="space-y-5">
@@ -154,7 +186,7 @@ function VendorsView({vendors,submissions,profile,reload,setMsg,rotations,tenant
       {submissions.map((s:any)=>{ const d=s.data||{}; const expWarn=d.coi_expiry&&new Date(d.coi_expiry)<new Date(Date.now()+30*864e5);
         return <div key={s.id} className="border-t mt-3 pt-3 text-sm">
           <div className="flex flex-wrap justify-between gap-2"><p><b>{d.company_name}</b> · {d.city}, {d.state} · {s.vesn_id}</p><Badge tone={s.identity_confirmed?"green":"amber"}>{s.identity_confirmed?"Identity confirmed":"Call to confirm"}</Badge></div>
-          <p className="text-slate-500 mt-1">Services: {(d.service_types||[]).join(", ")} · Coverage {d.coverage_radius_miles} mi (vendor-stated) · COI expires {d.coi_expiry}{expWarn?" — expires within 30 days":""} · Docs: {d.w9_path?"W-9 ✓":"W-9 missing"} / {d.coi_path?"Certificate ✓":"Certificate missing"}</p>
+          <p className="text-slate-500 mt-1">Network: <b>{tierLabel(d.vehicle_tier||inferVehicleTier(d.service_types||[]))}</b> · Services: {(d.service_types||[]).join(", ")} · Coverage {d.coverage_radius_miles} mi (vendor-stated) · COI expires {d.coi_expiry}{expWarn?" — expires within 30 days":""} · Docs: {d.w9_path?"W-9 ✓":"W-9 missing"} / {d.coi_path?"Certificate ✓":"Certificate missing"}</p>
           <input className={`${inputCls} mt-2`} placeholder="HQ note / identity confirmation note (call recorded)" value={identityNote[s.id]||""} onChange={e=>setIdentityNote({...identityNote,[s.id]:e.target.value})}/>
           <label className="flex gap-2 mt-2"><input type="checkbox" checked={!!identityNote[s.id+"c"]} onChange={e=>setIdentityNote({...identityNote,[s.id+"c"]:e.target.checked})}/> I called the phone originally on file and confirmed this shop</label>
           <div className="flex gap-2 mt-2 flex-wrap"><Btn onClick={()=>approve(s,!!identityNote[s.id+"c"])}>Approve & lock rates</Btn><Btn color="ghost" onClick={()=>askChanges(s)}>Ask for changes</Btn>
@@ -165,23 +197,32 @@ function VendorsView({vendors,submissions,profile,reload,setMsg,rotations,tenant
       <div className="flex flex-wrap gap-2 items-center"><h2 className="font-extrabold text-[#0F172A] flex-1">VESN vendor directory</h2>
         <input className={`${inputCls} max-w-xs`} placeholder="Search company or city" value={q} onChange={e=>setQ(e.target.value)}/>
         <select className={inputCls} value={filter} onChange={e=>setFilter(e.target.value)} style={{width:"auto"}}><option value="all">All statuses</option><option value="approved">Approved</option><option value="imported">Imported</option><option value="pending_review">Pending</option><option value="suspended">Suspended</option></select></div>
-      <div className="grid md:grid-cols-2 gap-2 mt-4">{list.map((v:any)=><div key={v.id} className="border border-slate-200 rounded-lg p-3 text-sm"><div className="flex justify-between"><b>{v.company_name}</b><Badge tone={v.status==="approved"?"green":v.status==="pending_review"?"amber":"slate"}>{v.status.replaceAll("_"," ")}</Badge></div><p className="text-slate-500">{v.city},{v.state} · {v.phone} · {(v.service_types||[]).join(", ")||"—"} · {v.coverage_radius_miles} mi</p><p className="text-xs text-slate-400">{v.vesn_id||""} {v.coi_expiry?`· COI to ${v.coi_expiry}`:""} {v.sms_consent?"· SMS consent ✓":"· no SMS consent (call)"}</p></div>)}</div>
+      <div className="flex flex-wrap gap-2 mt-3 items-center"><span className="text-xs font-semibold text-slate-500">NETWORK:</span>
+        {[["all","All networks"],["commercial","Commercial (Class 3–8)"],["light_duty","Light-duty (passenger)"]].map(([id,label])=><button key={id} type="button" onClick={()=>setTierFilter(id)} className={`px-3 py-1.5 rounded-md text-sm font-semibold border ${tierFilter===id?"bg-[#0F172A] text-white border-[#0F172A]":"bg-white text-slate-600 border-slate-300"}`}>{label}</button>)}
+        <span className="text-xs text-slate-400">Shops serving both networks appear in both filters. Dispatch never crosses networks.</span></div>
+      <div className="grid md:grid-cols-2 gap-2 mt-4">{list.map((v:any)=><div key={v.id} className="border border-slate-200 rounded-lg p-3 text-sm"><div className="flex justify-between"><b>{v.company_name}</b><Badge tone={v.status==="approved"?"green":v.status==="pending_review"?"amber":"slate"}>{v.status.replaceAll("_"," ")}</Badge></div><p className="text-slate-500"><b>{tierLabel(vehicleTierOf(v))}</b> · {v.city},{v.state} · {v.phone} · {(v.service_types||[]).join(", ")||"—"} · {v.coverage_radius_miles} mi</p><p className="text-xs text-slate-400">{v.vesn_id||""} {v.coi_expiry?`· COI to ${v.coi_expiry}`:""} {v.sms_consent?"· SMS consent ✓":"· no SMS consent (call)"}</p></div>)}</div>
       {!list.length&&<div className="mt-4"><Empty>No vendors match. Import one below or share the registration link.</Empty></div>}
       <p className="text-xs text-slate-400 mt-3">Public registration link: <code>/register-vendor</code> · With a shop ID: <code>/register-vendor?vendor_id=VESN-XXXX</code></p>
     </Card>
     <Card className="p-5"><h3 className="font-extrabold text-[#0F172A]">Add imported vendor (dispatcher entry)</h3>
       <p className="text-xs text-slate-500">Imported vendors are used only when no approved partner matches within 100 miles, and are texted only with recorded consent.</p>
-      <form className="grid md:grid-cols-3 gap-2 mt-3" onSubmit={async(e)=>{e.preventDefault(); const {error}=await supabase.from("vendors").insert({company_name:newV.company_name,phone:newV.phone,city:newV.city,state:newV.state,service_types:[newV.service],lat:newV.lat?Number(newV.lat):null,lng:newV.lng?Number(newV.lng):null,coverage_radius_miles:Number(newV.radius),status:"imported"}); setMsg(error?error.message:"Imported vendor added."); if(!error) reload();}}>
+      <form className="grid md:grid-cols-3 gap-2 mt-3" onSubmit={async(e)=>{e.preventDefault(); const {error}=await supabase.from("vendors").insert({company_name:newV.company_name,phone:newV.phone,city:newV.city,state:newV.state,service_types:[newV.service],vehicle_tier:newV.vehicle_tier,lat:newV.lat?Number(newV.lat):null,lng:newV.lng?Number(newV.lng):null,coverage_radius_miles:Number(newV.radius),status:"imported"}); setMsg(error?error.message:"Imported vendor added."); if(!error) reload();}}>
         <input className={inputCls} required placeholder="Company" value={newV.company_name} onChange={e=>setNewV({...newV,company_name:e.target.value})}/>
         <input className={inputCls} placeholder="Phone" value={newV.phone} onChange={e=>setNewV({...newV,phone:e.target.value})}/>
         <input className={inputCls} placeholder="City" value={newV.city} onChange={e=>setNewV({...newV,city:e.target.value})}/>
         <input className={inputCls} placeholder="State" value={newV.state} onChange={e=>setNewV({...newV,state:e.target.value})}/>
-        <select className={inputCls} value={newV.service} onChange={e=>setNewV({...newV,service:e.target.value})}>{ISSUES.map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select>
+        <select className={inputCls} value={newV.service} onChange={e=>setNewV({...newV,service:e.target.value})}>{[...ISSUES,...PASSENGER_SERVICES.filter(x=>!ISSUES.some(i=>i.id===x.id))].map(i=><option key={i.id} value={i.id}>{i.label}</option>)}</select>
+        <select className={inputCls} value={newV.vehicle_tier} onChange={e=>setNewV({...newV,vehicle_tier:e.target.value})}>{VEHICLE_TIERS.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select>
         <input className={inputCls} placeholder="Radius miles" value={newV.radius} onChange={e=>setNewV({...newV,radius:e.target.value})}/>
         <input className={inputCls} placeholder="Latitude" value={newV.lat} onChange={e=>setNewV({...newV,lat:e.target.value})}/>
         <input className={inputCls} placeholder="Longitude" value={newV.lng} onChange={e=>setNewV({...newV,lng:e.target.value})}/>
         <Btn type="submit">Add imported</Btn></form>
     </Card>
+    {profile.role==="super_admin"&&<Card className="p-5"><h3 className="font-extrabold text-[#0F172A]">Bulk import vendors (CSV, HQ)</h3>
+      <p className="text-xs text-slate-500 mt-1">Columns: <code>company_name, phone, city, state, zip, service_types, vehicle_tier, coverage_radius_miles, lat, lng</code>. Separate multiple services with <code>;</code> inside the cell. Rows import as <b>imported</b> (fallback only) — heavy-duty/diesel rows are tagged Commercial, passenger-only rows Light-duty, mixed rows Both; an explicit <code>vehicle_tier</code> column wins. Existing imported records keep the tier set here.</p>
+      <input type="file" accept=".csv,text/csv" className={`${inputCls} mt-3 max-w-md`} onChange={e=>{const f=e.target.files?.[0]; if(f) importCsv(f); e.target.value="";}}/>
+      {csvMsg&&<p className="text-sm bg-slate-50 border border-slate-200 rounded-md p-3 mt-3">{csvMsg}</p>}
+    </Card>}
   </div>;
 }
 
