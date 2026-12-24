@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
+import { STATE_POLYGONS } from "./statePolygons";
 
 // Tenant-scoped live operations map (USGS satellite imagery + dark labels, no API key).
 // Data arrives already RLS-filtered from the console; this component additionally
@@ -17,11 +18,13 @@ const US_VIEW={center:[39.8283,-98.5795] as [number,number],zoom:4};
 function centroid(points:{lat:number;lng:number}[]){ if(!points.length) return null; return [points.reduce((a,p)=>a+p.lat,0)/points.length, points.reduce((a,p)=>a+p.lng,0)/points.length] as [number,number]; }
 function inBounds(lat:number,lng:number,b:[[number,number],[number,number]]){ return lat>=b[0][0]&&lat<=b[1][0]&&lng>=b[0][1]&&lng<=b[1][1]; }
 function boundsOf(cb:any):[[number,number],[number,number]]|null{ if(!cb) return null; const minLat=Number(cb.minLat),minLng=Number(cb.minLng),maxLat=Number(cb.maxLat),maxLng=Number(cb.maxLng); if(![minLat,minLng,maxLat,maxLng].every(Number.isFinite)) return null; return [[minLat,minLng],[maxLat,maxLng]]; }
+function pointInPolygon(lat:number,lng:number,ring:[number,number][]){ let inside=false; for(let i=0,j=ring.length-1;i<ring.length;j=i++){ const [yi,xi]=ring[i],[yj,xj]=ring[j]; if(((yi>lat)!==(yj>lat))&&(lng<(xj-xi)*(lat-yi)/(yj-yi)+xi)) inside=!inside; } return inside; }
 
 export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTenant,aids,sel,onSelect,tenants}:any){
   const ref=useRef<HTMLDivElement|null>(null); const mapRef=useRef<any>(null); const layerRef=useRef<any>(null); const LRef=useRef<any>(null);
   const [layers,setLayers]=useState({sos:true,vendors:true,patrols:true});
   const [hqTenantId,setHqTenantId]=useState(""); // super_admin demo preview only; never changes access
+  const [pillOpen,setPillOpen]=useState(false); // tenant pill: compact by default, expands on click, collapses on select
   const viewKey=`${profile?.role}|${inspectTenant?.id||tenant?.id||""}|${hqTenantId}`;
   const view:any=useMemo(()=>{
     const eff=inspectTenant||tenant;
@@ -30,7 +33,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       const st=(tenants||[]).find((t:any)=>t.id===hqTenantId);
       if(st){
         const sv=STATE_VIEWS[String(st.state_code||"").toUpperCase()];
-        if(sv) return {...sv,label:`${st.name} — HQ preview`,lock:true};
+        if(sv) return {...sv,code:String(st.state_code||"").toUpperCase(),label:`${st.name} — HQ preview`,lock:true};
         const c=centroid((incidents||[]).filter((i:any)=>i.tenant_id===st.id&&i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
         return {center:c||US_VIEW.center,zoom:c?7:5,label:`${st.name} — HQ preview`};
       }
@@ -45,7 +48,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       }
       if(eff?.tenant_type==="state_master"){
         const sv=STATE_VIEWS[String(eff.state_code||"").toUpperCase()];
-        if(sv) return {...sv,label:eff.name,lock:true};
+        if(sv) return {...sv,code:String(eff.state_code||"").toUpperCase(),label:eff.name,lock:true};
         const c=centroid(incidents.filter((i:any)=>i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
         return {center:c||US_VIEW.center,zoom:6,label:eff.name};
       }
@@ -59,9 +62,11 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   const aidActive=(aids||[]).some((a:any)=>a.active&&new Date(a.ends_at)>new Date()&&(a.county_tenant_ids||[]).includes(effTenant?.id));
   // Strict geography: locked state views (and real county corridors) hide every pin outside the bounds.
   const geoBounds=(view.lock||view.geo)?view.bounds:null;
-  const vendorPins=(vendors||[]).filter((v:any)=>v.status==="approved"&&v.lat!=null&&(!geoBounds||inBounds(v.lat,v.lng,geoBounds)));
-  const sosPins=(incidents||[]).filter((i:any)=>i.status!=="cleared"&&i.lat!=null&&(!geoBounds||inBounds(i.lat,i.lng,geoBounds)));
-  const patrolPins=(patrols||[]).filter((u:any)=>(u as any).lat!=null&&(!geoBounds||inBounds((u as any).lat,(u as any).lng,geoBounds)));
+  const statePoly=(view.lock&&view.code)?STATE_POLYGONS[view.code]:null;
+  const geoContains=(lat:number,lng:number)=>statePoly?pointInPolygon(lat,lng,statePoly):(!geoBounds||inBounds(lat,lng,geoBounds));
+  const vendorPins=(vendors||[]).filter((v:any)=>v.status==="approved"&&v.lat!=null&&geoContains(v.lat,v.lng));
+  const sosPins=(incidents||[]).filter((i:any)=>i.status!=="cleared"&&i.lat!=null&&geoContains(i.lat,i.lng));
+  const patrolPins=(patrols||[]).filter((u:any)=>(u as any).lat!=null&&geoContains((u as any).lat,(u as any).lng));
 
   // init map once per view scope
   useEffect(()=>{
@@ -71,14 +76,21 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       if(mapRef.current){ mapRef.current.remove(); mapRef.current=null; }
       const map=L.map(ref.current,{scrollWheelZoom:true}).setView(view.center,view.zoom);
       if(view.lock&&view.bounds){
-        map.fitBounds(view.bounds,{padding:[24,24]});
+        map.fitBounds(view.bounds,{padding:[20,20]});
         map.setMaxBounds(L.latLngBounds(view.bounds)); map.options.maxBoundsViscosity=1.0; map.setMinZoom(map.getZoom());
-        const [[sLa,sLo],[nLa,nLo]]=view.bounds;
-        L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],[[sLa,sLo],[sLa,nLo],[nLa,nLo],[nLa,sLo]]],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.58,interactive:false}).addTo(map);
+        const poly=view.code?STATE_POLYGONS[view.code]:null;
+        if(poly&&poly.length>2){
+          // True state polygon mask: darken everything outside the real border (0.78 navy), outline the border.
+          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],poly],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false}).addTo(map);
+          L.polygon(poly,{color:"#60A5FA",weight:2,fillColor:"#1D4ED8",fillOpacity:0.05,interactive:false}).addTo(map);
+        } else {
+          const [[sLa,sLo],[nLa,nLo]]=view.bounds;
+          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],[[sLa,sLo],[sLa,nLo],[nLa,nLo],[nLa,sLo]]],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false}).addTo(map);
+        }
       }
       L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",{attribution:"USGS National Map imagery",maxZoom:18}).addTo(map);
       L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri reference labels",maxZoom:18,opacity:0.9}).addTo(map);
-      if(view.bounds) L.rectangle(view.bounds,{color:"#3B82F6",weight:1.5,dashArray:"6 5",fillColor:"#1D4ED8",fillOpacity:0.06}).addTo(map);
+      if(view.bounds&&!view.lock) L.rectangle(view.bounds,{color:"#3B82F6",weight:1.5,dashArray:"6 5",fillColor:"#1D4ED8",fillOpacity:0.06}).addTo(map);
       layerRef.current=L.layerGroup().addTo(map); mapRef.current=map;
     })();
     return ()=>{ cancelled=true; };
@@ -106,6 +118,8 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
     }
   },[incidents,vendors,patrols,sel,layers,viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const pillTenant=(tenants||[]).find((t:any)=>t.id===hqTenantId);
+  const pillLabel=profile?.role==="super_admin"&&!inspectTenant?(pillTenant?pillTenant.name:"All 48 States (HQ)"):String(view.label||"").replace(/ — HQ preview$/,"");
   return <section className="rounded-lg overflow-hidden border border-[#0F172A] shadow-sm">
     <style>{`
       .veloz-sos-pin{display:block;width:22px;height:22px;border-radius:9999px;background:#EF4444;border:3px solid #fff;box-shadow:0 0 0 0 rgba(239,68,68,.7);animation:velozPulse 1.6s infinite}
@@ -116,13 +130,22 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
     `}</style>
     <div className="relative">
       <div ref={ref} className="h-[420px] w-full z-0"/>
-      <div className={`absolute top-3 left-3 z-[500] bg-[#0F172A]/95 text-white rounded-md px-3 py-2 ${profile?.role==="super_admin"&&!inspectTenant?"pointer-events-auto":"pointer-events-none"}`}>
-        <p className="text-xs font-extrabold tracking-wide">LIVE OPERATIONS MAP</p>
-        <p className="text-[11px] text-slate-300">{view.label} · {profile?.role?.replaceAll("_"," ")}</p>
-        {profile?.role==="super_admin"&&!inspectTenant&&<label className="block pt-1.5"><span className="text-[10px] font-bold tracking-wide text-slate-400">VIEW TENANT</span><select aria-label="View tenant" className="mt-0.5 w-full bg-white/10 border border-white/25 rounded px-1.5 py-1 text-[11px] text-white [color-scheme:dark]" value={hqTenantId} onChange={e=>setHqTenantId(e.target.value)}><option value="">All 48 States (HQ)</option>{(tenants||[]).filter((t:any)=>t.tenant_type==="state_master").map((t:any)=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
-        {profile?.role==="super_admin"&&hqTenantId&&<p className="text-[10px] text-slate-400 pt-1">Preview only — your HQ access and the lists below still show every tenant.</p>}
-        {view.lock&&<p className="text-[11px] text-sky-300 font-semibold pt-1">State boundary lock on — outside areas masked, pins outside the state hidden.</p>}
-        {aidActive&&<p className="text-[11px] text-amber-300 font-semibold">Mutual aid active — partner county units included</p>}
+      <div className="absolute top-3 left-3 z-[500]">
+        {pillOpen?(
+          <div className="bg-[#0F172A]/95 text-white rounded-md px-3 py-2 shadow-lg min-w-[210px]">
+            <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={()=>setPillOpen(false)} aria-expanded={pillOpen}><span className="text-xs font-extrabold tracking-wide">LIVE OPERATIONS MAP</span><span className="text-[11px] text-sky-300 font-bold">▴</span></button>
+            <p className="text-[11px] text-slate-300 pt-0.5">{view.label} · {profile?.role?.replaceAll("_"," ")}</p>
+            {profile?.role==="super_admin"&&!inspectTenant&&<label className="block pt-1.5"><span className="text-[10px] font-bold tracking-wide text-slate-400">VIEW TENANT</span><select aria-label="View tenant" className="mt-0.5 w-full bg-white/10 border border-white/25 rounded px-1.5 py-1 text-[11px] text-white [color-scheme:dark]" value={hqTenantId} onChange={e=>{setHqTenantId(e.target.value);setPillOpen(false);}}><option value="">All 48 States (HQ)</option>{(tenants||[]).filter((t:any)=>t.tenant_type==="state_master").map((t:any)=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+            {profile?.role==="super_admin"&&hqTenantId&&<p className="text-[10px] text-slate-400 pt-1">Preview only — your HQ access and the lists below still show every tenant.</p>}
+            {view.lock&&<p className="text-[11px] text-sky-300 font-semibold pt-1">State boundary lock on — outside the true state border masked, pins outside hidden.</p>}
+            {aidActive&&<p className="text-[11px] text-amber-300 font-semibold">Mutual aid active — partner county units included</p>}
+          </div>
+        ):(
+          <button type="button" onClick={()=>setPillOpen(true)} aria-expanded={pillOpen} className="bg-[#0F172A]/95 text-white rounded-full pl-3 pr-2.5 py-1.5 shadow-lg flex items-center gap-1.5 hover:bg-[#0F172A]">
+            <span className="w-2 h-2 rounded-full bg-[#EF4444] animate-pulse shrink-0"/>
+            <span className="text-[11px] font-extrabold tracking-wide whitespace-nowrap">LIVE MAP: {pillLabel} <span className="text-sky-300">▾</span></span>
+          </button>
+        )}
       </div>
       <div className="absolute top-3 right-3 z-[500] bg-[#0F172A]/95 text-white rounded-md px-3 py-2 text-xs space-y-1.5">
         <p className="font-bold text-[11px] tracking-wide text-slate-300">LAYERS</p>
