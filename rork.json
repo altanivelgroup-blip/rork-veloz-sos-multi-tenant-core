@@ -1,0 +1,10 @@
+{
+  "apps": [
+    {
+      "name": "Veloz SOS",
+      "path": "web-veloz-sos",
+      "framework": "web"
+    }
+  ],
+  "$schema": "https://rork.com/schema/rork.json"
+}

@@ -1,0 +1,139 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import "leaflet/dist/leaflet.css";
+
+// Tenant-scoped live operations map (USGS satellite imagery + dark labels, no API key).
+// Data arrives already RLS-filtered from the console; this component additionally
+// centers/zooms by role and filters vendor pins to the visible geography.
+const STATE_VIEWS: Record<string,{center:[number,number];zoom:number;bounds:[[number,number],[number,number]]}> = {
+  NV:{center:[38.997,-117.02],zoom:6,bounds:[[35.0018,-120.0057],[42.0022,-114.0396]]},
+  TX:{center:[31.9686,-99.9018],zoom:6,bounds:[[25.8,-106.65],[36.5,-93.5]]},
+  CA:{center:[37.184,-119.57],zoom:6,bounds:[[32.53,-124.4],[42.01,-114.13]]},
+  AZ:{center:[34.05,-111.66],zoom:6,bounds:[[31.33,-114.82],[37.0,-109.05]]},
+  FL:{center:[28.6,-82.7],zoom:6,bounds:[[24.4,-87.6],[31.0,-80.03]]},
+  CO:{center:[39.0,-105.55],zoom:6,bounds:[[37.0,-109.05],[41.0,-102.04]]},
+  UT:{center:[39.3,-111.66],zoom:6,bounds:[[37.0,-114.05],[42.0,-109.05]]},
+};
+const US_VIEW={center:[39.8283,-98.5795] as [number,number],zoom:4};
+function centroid(points:{lat:number;lng:number}[]){ if(!points.length) return null; return [points.reduce((a,p)=>a+p.lat,0)/points.length, points.reduce((a,p)=>a+p.lng,0)/points.length] as [number,number]; }
+function inBounds(lat:number,lng:number,b:[[number,number],[number,number]]){ return lat>=b[0][0]&&lat<=b[1][0]&&lng>=b[0][1]&&lng<=b[1][1]; }
+function boundsOf(cb:any):[[number,number],[number,number]]|null{ if(!cb) return null; const minLat=Number(cb.minLat),minLng=Number(cb.minLng),maxLat=Number(cb.maxLat),maxLng=Number(cb.maxLng); if(![minLat,minLng,maxLat,maxLng].every(Number.isFinite)) return null; return [[minLat,minLng],[maxLat,maxLng]]; }
+
+export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTenant,aids,sel,onSelect,tenants}:any){
+  const ref=useRef<HTMLDivElement|null>(null); const mapRef=useRef<any>(null); const layerRef=useRef<any>(null); const LRef=useRef<any>(null);
+  const [layers,setLayers]=useState({sos:true,vendors:true,patrols:true});
+  const [hqTenantId,setHqTenantId]=useState(""); // super_admin demo preview only; never changes access
+  const viewKey=`${profile?.role}|${inspectTenant?.id||tenant?.id||""}|${hqTenantId}`;
+  const view:any=useMemo(()=>{
+    const eff=inspectTenant||tenant;
+    // HQ Tenant View Switcher: preview one state tenant's locked map without logging out.
+    if(profile?.role==="super_admin"&&!inspectTenant&&hqTenantId){
+      const st=(tenants||[]).find((t:any)=>t.id===hqTenantId);
+      if(st){
+        const sv=STATE_VIEWS[String(st.state_code||"").toUpperCase()];
+        if(sv) return {...sv,label:`${st.name} — HQ preview`,lock:true};
+        const c=centroid((incidents||[]).filter((i:any)=>i.tenant_id===st.id&&i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
+        return {center:c||US_VIEW.center,zoom:c?7:5,label:`${st.name} — HQ preview`};
+      }
+    }
+    if(profile?.role!=="super_admin"||inspectTenant){
+      if(eff?.tenant_type==="county_sub"){
+        const b=boundsOf(eff.corridor_bounds);
+        if(b) return {center:[(b[0][0]+b[1][0])/2,(b[0][1]+b[1][1])/2] as [number,number],zoom:9,bounds:b,label:eff.name,geo:true};
+        if(/clark/i.test(eff.name||"")) return {center:[36.1699,-115.1398] as [number,number],zoom:9,bounds:[[35.7,-115.7],[36.9,-114.05]] as [[number,number],[number,number]],label:eff.name};
+        const c=centroid(incidents.filter((i:any)=>i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
+        return {center:c||US_VIEW.center,zoom:c?9:5,label:eff?.name||"County"};
+      }
+      if(eff?.tenant_type==="state_master"){
+        const sv=STATE_VIEWS[String(eff.state_code||"").toUpperCase()];
+        if(sv) return {...sv,label:eff.name,lock:true};
+        const c=centroid(incidents.filter((i:any)=>i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
+        return {center:c||US_VIEW.center,zoom:6,label:eff.name};
+      }
+    }
+    if(profile?.role==="super_admin"&&!inspectTenant) return {...US_VIEW,label:"United States — all tenants"};
+    const c=centroid(incidents.filter((i:any)=>i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
+    return {center:c||US_VIEW.center,zoom:c?8:5,label:eff?.name||"Your area"};
+  },[profile?.role,tenant?.id,inspectTenant?.id,incidents.length,hqTenantId,tenants]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const effTenant=inspectTenant||tenant;
+  const aidActive=(aids||[]).some((a:any)=>a.active&&new Date(a.ends_at)>new Date()&&(a.county_tenant_ids||[]).includes(effTenant?.id));
+  // Strict geography: locked state views (and real county corridors) hide every pin outside the bounds.
+  const geoBounds=(view.lock||view.geo)?view.bounds:null;
+  const vendorPins=(vendors||[]).filter((v:any)=>v.status==="approved"&&v.lat!=null&&(!geoBounds||inBounds(v.lat,v.lng,geoBounds)));
+  const sosPins=(incidents||[]).filter((i:any)=>i.status!=="cleared"&&i.lat!=null&&(!geoBounds||inBounds(i.lat,i.lng,geoBounds)));
+  const patrolPins=(patrols||[]).filter((u:any)=>(u as any).lat!=null&&(!geoBounds||inBounds((u as any).lat,(u as any).lng,geoBounds)));
+
+  // init map once per view scope
+  useEffect(()=>{
+    let cancelled=false;
+    (async()=>{
+      const L=(await import("leaflet")).default; if(cancelled||!ref.current) return; LRef.current=L;
+      if(mapRef.current){ mapRef.current.remove(); mapRef.current=null; }
+      const map=L.map(ref.current,{scrollWheelZoom:true}).setView(view.center,view.zoom);
+      if(view.lock&&view.bounds){
+        map.fitBounds(view.bounds,{padding:[24,24]});
+        map.setMaxBounds(L.latLngBounds(view.bounds)); map.options.maxBoundsViscosity=1.0; map.setMinZoom(map.getZoom());
+        const [[sLa,sLo],[nLa,nLo]]=view.bounds;
+        L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],[[sLa,sLo],[sLa,nLo],[nLa,nLo],[nLa,sLo]]],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.58,interactive:false}).addTo(map);
+      }
+      L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",{attribution:"USGS National Map imagery",maxZoom:18}).addTo(map);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri reference labels",maxZoom:18,opacity:0.9}).addTo(map);
+      if(view.bounds) L.rectangle(view.bounds,{color:"#3B82F6",weight:1.5,dashArray:"6 5",fillColor:"#1D4ED8",fillOpacity:0.06}).addTo(map);
+      layerRef.current=L.layerGroup().addTo(map); mapRef.current=map;
+    })();
+    return ()=>{ cancelled=true; };
+  },[viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // redraw pins/route on data or selection change
+  useEffect(()=>{
+    const L=LRef.current, group=layerRef.current; if(!L||!group) return;
+    group.clearLayers();
+    const sosIcon=L.divIcon({className:"",html:'<span class="veloz-sos-pin"></span>',iconSize:[22,22],iconAnchor:[11,11]});
+    const vendorIcon=L.divIcon({className:"",html:'<span class="veloz-vendor-pin"></span>',iconSize:[14,14],iconAnchor:[7,7]});
+    const patrolIcon=L.divIcon({className:"",html:'<span class="veloz-patrol-pin">P</span>',iconSize:[18,18],iconAnchor:[9,9]});
+    if(layers.vendors) vendorPins.forEach((v:any)=>{ L.marker([v.lat,v.lng],{icon:vendorIcon}).bindPopup(`<b>${v.company_name}</b><br/>Approved vendor · ${v.city||""} ${v.state||""}`).addTo(group); });
+    if(layers.patrols) patrolPins.forEach((u:any)=>{ L.marker([(u as any).lat,(u as any).lng],{icon:patrolIcon}).bindPopup(`<b>${u.name}</b><br/>Patrol unit · ${String(u.status).replaceAll("_"," ")}`).addTo(group); });
+    if(layers.sos) sosPins.forEach((i:any)=>{
+      const m=L.marker([i.lat,i.lng],{icon:sosIcon}).bindPopup(`<b>${i.driver_name||"Driver"}</b><br/>${i.highway||"SOS location"} ${i.milepost||""}<br/>${i.issue_type?String(i.issue_type).replaceAll("_"," "):"Issue not picked yet"}`).addTo(group);
+      m.on("click",()=>onSelect(i));
+    });
+    // live route line from selected incident to its assigned vendor/patrol
+    if(sel&&sel.lat!=null&&layers.sos){
+      const v=(vendors||[]).find((x:any)=>x.id===sel.assigned_vendor_id&&x.lat!=null);
+      const u=(patrols||[]).find((x:any)=>x.id===sel.assigned_patrol_id&&(x as any).lat!=null);
+      const target=v?[v.lat,v.lng]:(u?[(u as any).lat,(u as any).lng]:null);
+      if(target) L.polyline([[sel.lat,sel.lng],target],{color:"#60A5FA",weight:3,dashArray:"8 6"}).addTo(group);
+    }
+  },[incidents,vendors,patrols,sel,layers,viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return <section className="rounded-lg overflow-hidden border border-[#0F172A] shadow-sm">
+    <style>{`
+      .veloz-sos-pin{display:block;width:22px;height:22px;border-radius:9999px;background:#EF4444;border:3px solid #fff;box-shadow:0 0 0 0 rgba(239,68,68,.7);animation:velozPulse 1.6s infinite}
+      @keyframes velozPulse{70%{box-shadow:0 0 0 16px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+      .veloz-vendor-pin{display:block;width:14px;height:14px;border-radius:9999px;background:#2563EB;border:2px solid #fff}
+      .veloz-patrol-pin{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:#F59E0B;color:#0F172A;font-size:10px;font-weight:800;border:1.5px solid #fff}
+      .leaflet-container{background:#0B1220;font-family:inherit}
+    `}</style>
+    <div className="relative">
+      <div ref={ref} className="h-[420px] w-full z-0"/>
+      <div className={`absolute top-3 left-3 z-[500] bg-[#0F172A]/95 text-white rounded-md px-3 py-2 ${profile?.role==="super_admin"&&!inspectTenant?"pointer-events-auto":"pointer-events-none"}`}>
+        <p className="text-xs font-extrabold tracking-wide">LIVE OPERATIONS MAP</p>
+        <p className="text-[11px] text-slate-300">{view.label} · {profile?.role?.replaceAll("_"," ")}</p>
+        {profile?.role==="super_admin"&&!inspectTenant&&<label className="block pt-1.5"><span className="text-[10px] font-bold tracking-wide text-slate-400">VIEW TENANT</span><select aria-label="View tenant" className="mt-0.5 w-full bg-white/10 border border-white/25 rounded px-1.5 py-1 text-[11px] text-white [color-scheme:dark]" value={hqTenantId} onChange={e=>setHqTenantId(e.target.value)}><option value="">All 48 States (HQ)</option>{(tenants||[]).filter((t:any)=>t.tenant_type==="state_master").map((t:any)=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+        {profile?.role==="super_admin"&&hqTenantId&&<p className="text-[10px] text-slate-400 pt-1">Preview only — your HQ access and the lists below still show every tenant.</p>}
+        {view.lock&&<p className="text-[11px] text-sky-300 font-semibold pt-1">State boundary lock on — outside areas masked, pins outside the state hidden.</p>}
+        {aidActive&&<p className="text-[11px] text-amber-300 font-semibold">Mutual aid active — partner county units included</p>}
+      </div>
+      <div className="absolute top-3 right-3 z-[500] bg-[#0F172A]/95 text-white rounded-md px-3 py-2 text-xs space-y-1.5">
+        <p className="font-bold text-[11px] tracking-wide text-slate-300">LAYERS</p>
+        <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={layers.sos} onChange={e=>setLayers({...layers,sos:e.target.checked})}/><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#EF4444]"/> Active SOS ({sosPins.length})</label>
+        <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={layers.vendors} onChange={e=>setLayers({...layers,vendors:e.target.checked})}/><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#2563EB]"/> Approved Vendors ({vendorPins.length})</label>
+        <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={layers.patrols} onChange={e=>setLayers({...layers,patrols:e.target.checked})}/><span className="inline-flex w-3.5 h-3.5 rounded-[3px] bg-amber-500 text-[#0F172A] text-[9px] font-extrabold items-center justify-center">P</span> Patrol Units ({patrolPins.length})</label>
+        <p className="text-[10px] text-slate-400 pt-0.5">{profile?.role==="county_admin"&&!aidActive?"County scope only — neighbors appear during mutual aid.":"Click a red SOS pin for Incident Details."}</p>
+      </div>
+      <div className="absolute bottom-3 left-3 z-[500] bg-[#0F172A]/90 text-slate-300 rounded-md px-2.5 py-1.5 text-[11px] pointer-events-none">
+        Satellite © USGS · Place labels © Esri{patrolPins.length===0&&" · No patrol units are pinned yet — a unit pins automatically from its area label when added"}
+      </div>
+    </div>
+  </section>;
+}
