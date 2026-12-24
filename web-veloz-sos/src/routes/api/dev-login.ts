@@ -1,9 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-// @ts-ignore - provided by the Cloudflare Vite plugin in the worker
-import { env as cfEnv } from "cloudflare:workers";
 import { anonKey, json, publicUrl } from "@/server/db";
-function getEnv(name:string){ try{ const e:any=cfEnv||{}; if(e[name]) return e[name]; }catch{} return (process.env as any)?.[name]; }
+function getEnv(name:string){ return process.env[name]; }
 // Founder/Dev one-click sign-in for the seeded demo accounts.
 // Disabled unless DEV_ROLE_SWITCHER=true (server env). Passwords never leave the server.
 const ACCOUNTS: Record<string,{email:string;pwEnv:string;path:string}> = {

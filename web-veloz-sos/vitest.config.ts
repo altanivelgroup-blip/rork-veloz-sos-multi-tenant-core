@@ -3,8 +3,7 @@ import path from "path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// Tests run without the app's Vite config: its Cloudflare and TanStack Start plugins build the Worker, which a
-// component or unit test does not need.
+// Unit and component tests do not need the app's TanStack Start and Nitro build plugins.
 export default defineConfig({
   plugins: [react()],
   test: {
