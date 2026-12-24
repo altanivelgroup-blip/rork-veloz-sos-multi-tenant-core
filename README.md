@@ -19,3 +19,18 @@ cd 'web-veloz-sos'
 bun install
 bun run dev
 ```
+
+## Deploy on Vercel
+
+Use the existing Vercel project with **Root Directory** `web-veloz-sos` and
+**Framework Preset** **TanStack Start**. The build command is `bun run build`;
+leave the output directory automatic. Nitro builds the server routes as Vercel
+Functions and serves the client assets. Do not deploy only `dist/client`: the
+app also needs server rendering and API routes.
+
+Configure environment variables separately for Production and Preview. Server
+code reads unprefixed secrets from `process.env`; only public browser settings
+may use `VITE_` or `EXPO_PUBLIC_` prefixes. Do not commit credentials.
+
+A pull request creates a preview without replacing production. Before merging,
+verify `/`, a nested page, and `/api/integrations-status` in that preview.

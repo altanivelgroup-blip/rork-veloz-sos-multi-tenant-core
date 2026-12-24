@@ -43,6 +43,7 @@
     "firebase": "^13.5.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.577.0",
+    "nitro": "^3.0.26122300",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-hook-form": "^7.61.1",
@@ -51,8 +52,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.65.0",
-    "@cloudflare/workers-types": "^4.20260505.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/leaflet": "^1.9.23",
     "@types/node": "^24.13.2",
@@ -66,8 +65,7 @@
     "typescript": "^5.9.3",
     "vite": "8.3.8",
     "vitest": "4.1.11",
-    "vitest-browser-react": "2.2.0",
-    "wrangler": "4.152.0"
+    "vitest-browser-react": "2.2.0"
   },
   "overrides": {
     "js-yaml": "^4.3.2",
