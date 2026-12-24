@@ -164,3 +164,17 @@ All colors MUST be HSL.
     font-family: 'Overpass', system-ui, sans-serif;
   }
 }
+
+/* VelozSosLiveMapConsole sonar beacons */
+@keyframes veloz-sonar-pulse { 0% { transform: scale(0.8); opacity: 0.85; } 100% { transform: scale(2.6); opacity: 0; } }
+.veloz-beacon { position: relative; width: 44px; height: 44px; }
+.veloz-ring { position: absolute; inset: 8px; border-radius: 9999px; border: 2px solid currentColor; animation: veloz-sonar-pulse 1.8s ease-out infinite; }
+.veloz-ring.r2 { animation-delay: 0.9s; }
+.veloz-core { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; transform: translate(-50%,-50%); border-radius: 9999px; background: currentColor; box-shadow: 0 0 10px currentColor, 0 0 22px currentColor; }
+.veloz-beacon .veloz-badge { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); background: #0F172A; color: #fff; font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 9999px; letter-spacing: .04em; }
+.veloz-beacon-sos { color: #ef4444; }
+.veloz-beacon-vendor { color: #10b981; }
+.veloz-beacon-vendor-cyan { color: #06b6d4; }
+.veloz-beacon-patrol { color: #f59e0b; }
+.veloz-beacon-patrol .veloz-p { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 20px; height: 20px; border-radius: 5px; background: #f59e0b; color: #0F172A; font-weight: 900; font-size: 12px; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 10px rgba(245,158,11,.8); }
+@media (prefers-reduced-motion: reduce) { .veloz-ring { animation: none; opacity: .5; } }

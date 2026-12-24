@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DriverRouteImport } from './routes/driver'
 import { Route as EmergencyRouteImport } from './routes/emergency'
+import { Route as LiveMapRouteImport } from './routes/live-map'
 import { Route as RegisterVendorRouteImport } from './routes/register-vendor'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -58,6 +59,11 @@ const DriverRoute = DriverRouteImport.update({
 const EmergencyRoute = EmergencyRouteImport.update({
   id: '/emergency',
   path: '/emergency',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LiveMapRoute = LiveMapRouteImport.update({
+  id: '/live-map',
+  path: '/live-map',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterVendorRoute = RegisterVendorRouteImport.update({
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/driver': typeof DriverRoute
   '/emergency': typeof EmergencyRoute
+  '/live-map': typeof LiveMapRoute
   '/register-vendor': typeof RegisterVendorRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -263,6 +270,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/driver': typeof DriverRoute
   '/emergency': typeof EmergencyRoute
+  '/live-map': typeof LiveMapRoute
   '/register-vendor': typeof RegisterVendorRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -301,6 +309,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/driver': typeof DriverRoute
   '/emergency': typeof EmergencyRoute
+  '/live-map': typeof LiveMapRoute
   '/register-vendor': typeof RegisterVendorRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/'
     | '/driver'
     | '/emergency'
+    | '/live-map'
     | '/register-vendor'
     | '/robots.txt'
     | '/sitemap.xml'
@@ -377,6 +387,7 @@ export interface FileRouteTypes {
     | '/'
     | '/driver'
     | '/emergency'
+    | '/live-map'
     | '/register-vendor'
     | '/robots.txt'
     | '/sitemap.xml'
@@ -414,6 +425,7 @@ export interface FileRouteTypes {
     | '/'
     | '/driver'
     | '/emergency'
+    | '/live-map'
     | '/register-vendor'
     | '/robots.txt'
     | '/sitemap.xml'
@@ -452,6 +464,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DriverRoute: typeof DriverRoute
   EmergencyRoute: typeof EmergencyRoute
+  LiveMapRoute: typeof LiveMapRoute
   RegisterVendorRoute: typeof RegisterVendorRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -507,6 +520,13 @@ declare module '@tanstack/react-router' {
       path: '/emergency'
       fullPath: '/emergency'
       preLoaderRoute: typeof EmergencyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/live-map': {
+      id: '/live-map'
+      path: '/live-map'
+      fullPath: '/live-map'
+      preLoaderRoute: typeof LiveMapRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register-vendor': {
@@ -740,6 +760,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DriverRoute: DriverRoute,
   EmergencyRoute: EmergencyRoute,
+  LiveMapRoute: LiveMapRoute,
   RegisterVendorRoute: RegisterVendorRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
