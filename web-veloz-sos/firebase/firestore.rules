@@ -1,0 +1,50 @@
+// MERGE these match blocks into the veloz-os project's existing rules. Publishing this file
+// on its own would replace the rules other apps in that project rely on.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOps() { return signedIn() && request.auth.token.isCentralEmergencyOps == true; }
+    function thread(id) { return /databases/$(database)/documents/messages/$(id); }
+    function isParticipant(id) {
+      return signedIn() && exists(thread(id)) && request.auth.uid in get(thread(id)).data.participants;
+    }
+
+    match /sosIncidents/{id} {
+      allow get: if isOps() || (signedIn() && (resource == null
+        || resource.data.createdBy == request.auth.uid || isParticipant(id)));
+      allow list: if isOps();
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.sourceApp == 'VELOZ_SOS'
+        && request.resource.data.serviceTier == 'PASSENGER'
+        && request.resource.data.status == 'ACTIVE';
+      allow update: if isOps()
+        || (signedIn() && resource.data.createdBy == request.auth.uid
+          && request.resource.data.status == 'RESOLVED'
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'resolvedAt', 'updatedAt']))
+        || (isParticipant(id) && resource.data.createdBy != request.auth.uid
+          && request.resource.data.status in ['EN_ROUTE', 'RESOLVED']
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'resolvedAt', 'updatedAt']));
+    }
+
+    match /messages/{id} {
+      allow read: if isOps() || (signedIn() && request.auth.uid in resource.data.participants);
+      allow create: if signedIn()
+        && request.resource.data.participants == [request.auth.uid]
+        && getAfter(/databases/$(database)/documents/sosIncidents/$(id)).data.createdBy == request.auth.uid;
+      allow update: if isOps()
+        || (signedIn() && request.auth.uid in resource.data.participants
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'updatedAt']));
+
+      match /items/{itemId} {
+        allow read: if isOps() || isParticipant(id);
+        allow create: if signedIn()
+          && request.resource.data.senderId == request.auth.uid
+          && request.auth.uid in getAfter(thread(id)).data.participants;
+      }
+    }
+  }
+}
