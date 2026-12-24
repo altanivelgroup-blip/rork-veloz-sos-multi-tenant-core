@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
+import { Maximize2, Minimize2 } from "lucide-react";
 import { STATE_POLYGONS, STATE_LIST, STATE_NAMES } from "./statePolygons";
 
 // Tenant-scoped live operations map: darkened Esri satellite + Interstate shields by default
-// (Tactical Dark / Daylight Street switchable in the LAYERS panel), no API key needed.
+// (Tactical Dark / Daylight Street switchable in the LAYERS panel; owner-supplied Stadia tile
+// key with Esri/OSM fallbacks on tileerror.
 // Data arrives already RLS-filtered from the console; this component additionally
 // centers/zooms by role and filters vendor pins to the visible geography.
 const STATE_VIEWS: Record<string,{center:[number,number];zoom:number;bounds:[[number,number],[number,number]]}> = {
@@ -34,6 +36,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   const [layers,setLayers]=useState({sos:true,vendors:true,patrols:true});
   const [baseMode,setBaseMode]=useState<"satellite"|"dark"|"daylight">("satellite");
   const baseModeRef=useRef(baseMode);
+  const [isExpanded,setIsExpanded]=useState(false);
   const baseRef=useRef<any>(null);
   const onResizeRef=useRef<(()=>void)|null>(null);
   const resizeObsRef=useRef<ResizeObserver|null>(null);
@@ -102,16 +105,23 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       const L=(await import("leaflet")).default; if(cancelled||!ref.current) return; LRef.current=L;
       if(mapRef.current){ mapRef.current.remove(); mapRef.current=null; }
       baseRef.current=null;
-      const map=L.map(ref.current,{scrollWheelZoom:true}).setView(view.center,view.zoom);
+      const map=L.map(ref.current,{scrollWheelZoom:true,zoomControl:false}).setView(view.center,view.zoom);
       // Base layers created once per scope; the LAYERS switcher toggles them without recreating the map.
       // Satellite mode: darkened Esri imagery + Transportation overlay (bright yellow/white Interstates
       // and official shields) + Boundaries & Places labels, stacked in overlayPane at zIndex 450/460.
       const satBase=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri World Imagery",maxZoom:18,className:"veloz-sat-darken"});
-      const satTrans=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri World Transportation",maxZoom:18,pane:"overlayPane",zIndex:450});
-      const satLabels=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri boundaries & places",maxZoom:18,pane:"overlayPane",zIndex:460,opacity:0.95});
-      const darkBase=L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{attribution:"© OpenStreetMap contributors © CARTO",maxZoom:19,subdomains:"abcd"});
-      const dayBase=L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{attribution:"© OpenStreetMap contributors © CARTO",maxZoom:19,subdomains:"abcd"});
-      baseRef.current={satellite:[satBase,satTrans,satLabels],dark:[darkBase],daylight:[dayBase]};
+      const satTrans=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri World Transportation",maxZoom:18,pane:"overlayPane",zIndex:450,className:"veloz-trans-pop"});
+      const satLabels=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Reference_Overlay/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri reference overlay",maxZoom:18,pane:"overlayPane",zIndex:460,opacity:0.95});
+      const STADIA_KEY="250fe88f-fd91-465e-bfe6-2826c192ba04";
+      const darkBase=L.tileLayer(`https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png?api_key=${STADIA_KEY}`,{attribution:"© Stadia Maps © OpenStreetMap contributors",maxZoom:20});
+      const dayBase=L.tileLayer(`https://tiles.stadiamaps.com/tiles/osm_bright/{z}/{x}/{y}{r}.png?api_key=${STADIA_KEY}`,{attribution:"© Stadia Maps © OpenStreetMap contributors",maxZoom:20});
+      // Zero-key fallbacks swap in on the first tileerror (bad key/quota/network) — never a watermark.
+      const darkFallbackBase=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri Dark Gray Canvas",maxZoom:18});
+      const darkFallbackTrans=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri World Transportation",maxZoom:18,pane:"overlayPane",zIndex:450,className:"veloz-trans-pop"});
+      const dayFallback=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors",maxZoom:19});
+      darkBase.on("tileerror",()=>{ if(map.hasLayer(darkBase)){ map.removeLayer(darkBase); darkFallbackBase.addTo(map); darkFallbackTrans.addTo(map); } });
+      dayBase.on("tileerror",()=>{ if(map.hasLayer(dayBase)){ map.removeLayer(dayBase); dayFallback.addTo(map); } });
+      baseRef.current={satellite:[satBase,satTrans,satLabels],dark:[darkBase],daylight:[dayBase],darkFallback:[darkFallbackBase,darkFallbackTrans],daylightFallback:[dayFallback]};
       mapRef.current=map;
       applyBaseMode(baseModeRef.current);
       if(view.lock&&view.bounds){
@@ -138,6 +148,14 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
     })();
     return ()=>{ cancelled=true; if(onResizeRef.current) window.removeEventListener("resize",onResizeRef.current); if(resizeObsRef.current){ resizeObsRef.current.disconnect(); resizeObsRef.current=null; } };
   },[viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // full-screen expand: resync tiles after the container settles (100ms), Esc exits
+  useEffect(()=>{
+    const t=setTimeout(()=>{ mapRef.current?.invalidateSize(); },100);
+    const onKey=(e:KeyboardEvent)=>{ if(e.key==="Escape") setIsExpanded(false); };
+    window.addEventListener("keydown",onKey);
+    return ()=>{ clearTimeout(t); window.removeEventListener("keydown",onKey); };
+  },[isExpanded]);
 
   // base-layer switcher (LAYERS panel pill)
   useEffect(()=>{ baseModeRef.current=baseMode; applyBaseMode(baseMode); },[baseMode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -171,13 +189,18 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   const activeStateTenants=(tenants||[]).filter((t:any)=>t.tenant_type==="state_master");
   const demoUnassigned=!!(isHqSwitcher&&hqDemoCode&&!activeStateTenants.some((t:any)=>String(t.state_code||"").toUpperCase()===hqDemoCode));
   const pillLabel=isHqSwitcher?(pillTenant?pillTenant.name:hqDemoCode?(STATE_NAMES[hqDemoCode]||hqDemoCode):"All 48 States (HQ)"):String(view.label||"").replace(/ — HQ preview$/,"");
-  return <section className="rounded-lg overflow-hidden border border-[#0F172A] shadow-sm w-full max-w-full overflow-x-hidden">
+  return <section className={isExpanded?"fixed inset-0 z-50 w-screen h-screen bg-slate-950 overflow-hidden":"rounded-lg overflow-hidden border border-[#0F172A] shadow-sm w-full max-w-full overflow-x-hidden"}>
     <style>{`
-      .veloz-sat-darken{filter:brightness(0.78) contrast(1.12)}
+      .veloz-sat-darken{filter:brightness(0.76) contrast(1.12)}
+      .veloz-trans-pop{filter:saturate(2.1) brightness(1.28) contrast(1.22)}
       .leaflet-container{background:#0B1220;font-family:inherit}
     `}</style>
-    <div className="relative">
-      <div ref={ref} className="h-[max(540px,55vh)] w-full max-w-full z-0"/>
+    <div className={isExpanded?"relative h-full":"relative"}>
+      <div ref={ref} className={isExpanded?"h-full w-full max-w-full z-0":"h-[max(540px,55vh)] w-full max-w-full z-0"}/>
+      <div className="absolute left-3 top-1/2 -translate-y-1/2 z-[1000] flex flex-col overflow-hidden rounded-md border border-white/25 bg-[#0F172A]/95 shadow-lg" role="group" aria-label="Map zoom">
+        <button type="button" aria-label="Zoom in" onClick={()=>mapRef.current?.zoomIn()} className="w-9 h-9 text-white text-lg font-bold leading-none hover:bg-white/15">+</button>
+        <button type="button" aria-label="Zoom out" onClick={()=>mapRef.current?.zoomOut()} className="w-9 h-9 text-white text-lg font-bold leading-none border-t border-white/20 hover:bg-white/15">−</button>
+      </div>
       <div className="absolute top-3 left-3 z-[500]">
         {pillOpen?(
           <div className="bg-[#0F172A]/95 text-white rounded-md px-3 py-2 shadow-lg min-w-[210px]">
@@ -205,7 +228,10 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
         )}
       </div>
       <div className="absolute top-3 right-3 z-[500] bg-[#0F172A]/95 text-white rounded-md px-3 py-2 text-xs space-y-1.5">
-        <p className="font-bold text-[11px] tracking-wide text-slate-300">LAYERS</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-bold text-[11px] tracking-wide text-slate-300">LAYERS</p>
+          <button type="button" title={isExpanded?"Exit Full Screen":"Expand Full Screen"} aria-label={isExpanded?"Exit Full Screen":"Expand Full Screen"} aria-pressed={isExpanded} onClick={()=>setIsExpanded(v=>!v)} className="text-slate-200 hover:text-white hover:bg-white/15 rounded p-1 -my-1">{isExpanded?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>
+        </div>
         <div className="flex flex-wrap gap-1 pb-0.5 max-w-[240px]" role="group" aria-label="Map base">
           {([["satellite","Satellite + Interstates"],["dark","Tactical Dark Roads"],["daylight","Daylight Street Map"]] as const).map(([m,label])=>(
             <button key={m} type="button" aria-pressed={baseMode===m} onClick={()=>setBaseMode(m)} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${baseMode===m?"bg-[#2563EB] text-white":"bg-white/10 text-slate-300 hover:bg-white/20"}`}>{label}</button>
@@ -217,7 +243,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
         <p className="text-[10px] text-slate-400 pt-0.5">{profile?.role==="county_admin"&&!aidActive?"County scope only — neighbors appear during mutual aid.":"Click a red SOS pin for Incident Details."}</p>
       </div>
       <div className="absolute bottom-3 left-3 z-[500] bg-[#0F172A]/90 text-slate-300 rounded-md px-2.5 py-1.5 text-[11px] pointer-events-none">
-        {baseMode==="satellite"?"Imagery, interstates & labels © Esri":baseMode==="dark"?"Tactical Dark © OpenStreetMap contributors © CARTO":"Daylight © OpenStreetMap contributors © CARTO"}{patrolPins.length===0&&" · No patrol units are pinned yet — a unit pins automatically from its area label when added"}
+        {baseMode==="satellite"?"Imagery, interstates & labels © Esri":baseMode==="dark"?"Tactical Dark © Stadia Maps © OpenStreetMap contributors (Esri fallback)":"Daylight © Stadia Maps © OpenStreetMap contributors (OSM fallback)"}{patrolPins.length===0&&" · No patrol units are pinned yet — a unit pins automatically from its area label when added"}
       </div>
     </div>
   </section>;
