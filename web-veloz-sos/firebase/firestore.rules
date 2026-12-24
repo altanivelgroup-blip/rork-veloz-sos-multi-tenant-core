@@ -5,7 +5,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isOps() { return signedIn() && request.auth.token.isCentralEmergencyOps == true; }
-    function thread(id) { return /databases/$(database)/documents/messages/$(id); }
+    function thread(id) { return /databases/$(database)/documents/sosMessages/$(id); }
     function isParticipant(id) {
       return signedIn() && exists(thread(id)) && request.auth.uid in get(thread(id)).data.participants;
     }
@@ -30,7 +30,7 @@ service cloud.firestore {
                .hasOnly(['status', 'resolvedAt', 'updatedAt']));
     }
 
-    match /messages/{id} {
+    match /sosMessages/{id} {
       allow read: if isOps() || (signedIn() && request.auth.uid in resource.data.participants);
       allow create: if signedIn()
         && request.resource.data.participants == [request.auth.uid]

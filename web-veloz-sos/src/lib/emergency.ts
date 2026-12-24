@@ -48,7 +48,7 @@ export async function activateIncident(id: string, fix: Fix | null, locationNote
       locationNote: locationNote || null,
     },
   });
-  batch.set(doc(db, "messages", id), {
+  batch.set(doc(db, "sosMessages", id), {
     incidentId: id,
     sourceApp: "VELOZ_SOS",
     participants: [user.uid],
@@ -56,7 +56,7 @@ export async function activateIncident(id: string, fix: Fix | null, locationNote
     updatedAt: serverTimestamp(),
     lastMessage: "SOS activated",
   });
-  batch.set(doc(collection(db, "messages", id, "items")), {
+  batch.set(doc(collection(db, "sosMessages", id, "items")), {
     senderId: user.uid,
     senderRole: "SYSTEM",
     text: "SOS activated",
@@ -70,14 +70,14 @@ async function addItem(id: string, text: string, imageUrl: string | null, sender
   const user = await ensureUser();
   const { db } = firebaseServices();
   const batch = writeBatch(db);
-  batch.set(doc(collection(db, "messages", id, "items")), {
+  batch.set(doc(collection(db, "sosMessages", id, "items")), {
     senderId: user.uid,
     senderRole,
     text,
     imageUrl,
     createdAt: serverTimestamp(),
   });
-  batch.update(doc(db, "messages", id), { lastMessage: text || "Photo", updatedAt: serverTimestamp() });
+  batch.update(doc(db, "sosMessages", id), { lastMessage: text || "Photo", updatedAt: serverTimestamp() });
   await batch.commit();
 }
 

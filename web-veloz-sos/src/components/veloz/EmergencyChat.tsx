@@ -15,7 +15,7 @@ export function EmergencyChat({ incidentId, uid, closed, onClose }: { incidentId
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const q = query(collection(firebaseServices().db, "messages", incidentId, "items"), orderBy("createdAt"));
+    const q = query(collection(firebaseServices().db, "sosMessages", incidentId, "items"), orderBy("createdAt"));
     return onSnapshot(
       q,
       (snap) => {

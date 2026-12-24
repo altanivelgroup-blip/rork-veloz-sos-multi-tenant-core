@@ -5,7 +5,7 @@ service firebase.storage {
     match /sos_uploads/{id}/{file} {
       function allowed() {
         return request.auth != null && (request.auth.token.isCentralEmergencyOps == true
-          || request.auth.uid in firestore.get(/databases/(default)/documents/messages/$(id)).data.participants);
+          || request.auth.uid in firestore.get(/databases/(default)/documents/sosMessages/$(id)).data.participants);
       }
       allow read: if allowed();
       allow create: if allowed() && request.resource.size < 10 * 1024 * 1024
