@@ -75,6 +75,7 @@ export function VelozSosLiveMapConsole() {
   const tilesRef = useRef<{ remove: () => void } | null>(null);
   const pinsRef = useRef<{ clearLayers: () => void; addLayer: (m: unknown) => void } | null>(null);
   const LRef = useRef<typeof import("leaflet") | null>(null);
+  const wheelGuardRef = useRef<{ el: HTMLElement; fn: (e: WheelEvent) => void } | null>(null);
 
   const [uid, setUid] = useState("");
   const [operator, setOperator] = useState(false);
@@ -202,10 +203,14 @@ export function VelozSosLiveMapConsole() {
       const L = (await import("leaflet")).default;
       if (cancelled || !mapEl.current || mapRef.current) return;
       LRef.current = L as typeof import("leaflet");
-      const map = L.map(mapEl.current, { worldCopyJump: true }).setView([39.5, -98.35], 4);
+      const map = L.map(mapEl.current, { worldCopyJump: true, scrollWheelZoom: true }).setView([39.5, -98.35], 4);
       mapRef.current = map as never;
+      // Wheel/trackpad over the canvas zooms the map and never scrolls the page behind it.
+      const wheelGuard = (e: WheelEvent) => { e.preventDefault(); };
+      map.getContainer().addEventListener("wheel", wheelGuard, { passive: false });
+      wheelGuardRef.current = { el: map.getContainer(), fn: wheelGuard };
     })();
-    return () => { cancelled = true; mapRef.current?.remove(); mapRef.current = null; tilesRef.current = null; pinsRef.current = null; };
+    return () => { cancelled = true; if (wheelGuardRef.current) { wheelGuardRef.current.el.removeEventListener("wheel", wheelGuardRef.current.fn); wheelGuardRef.current = null; } mapRef.current?.remove(); mapRef.current = null; tilesRef.current = null; pinsRef.current = null; };
   }, []);
 
   // Tile preset layers.

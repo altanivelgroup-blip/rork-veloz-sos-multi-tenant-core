@@ -39,6 +39,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   const [isExpanded,setIsExpanded]=useState(false);
   const baseRef=useRef<any>(null);
   const onResizeRef=useRef<(()=>void)|null>(null);
+  const wheelGuardRef=useRef<{el:HTMLElement;fn:(e:WheelEvent)=>void}|null>(null);
   const resizeObsRef=useRef<ResizeObserver|null>(null);
   const [hqTenantId,setHqTenantId]=useState(""); // HQ preview only, never changes access: "" = all HQ, "tenant:<id>" = active tenant, "state:<CODE>" = demo territory
   const hqDemoCode=hqTenantId.startsWith("state:")?hqTenantId.slice(6):null;
@@ -124,6 +125,11 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       baseRef.current={satellite:[satBase,satTrans,satLabels],dark:[darkBase],daylight:[dayBase],darkFallback:[darkFallbackBase,darkFallbackTrans],daylightFallback:[dayFallback]};
       mapRef.current=map;
       applyBaseMode(baseModeRef.current);
+      // Wheel/trackpad over the map zooms the map (Leaflet handler) and must not scroll the page:
+      // non-passive preventDefault on the canvas only — propagation untouched, +/- buttons unaffected.
+      const wheelGuard=(e:WheelEvent)=>{ e.preventDefault(); };
+      map.getContainer().addEventListener("wheel",wheelGuard,{passive:false});
+      wheelGuardRef.current={el:map.getContainer(),fn:wheelGuard};
       if(view.lock&&view.bounds){
         map.fitBounds(view.bounds,{padding:[20,20]});
         map.setMaxBounds(L.latLngBounds(view.bounds)); map.options.maxBoundsViscosity=1.0; map.setMinZoom(map.getZoom());
@@ -146,7 +152,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       window.addEventListener("resize",onResizeRef.current);
       if(typeof ResizeObserver!=="undefined"&&ref.current){ resizeObsRef.current=new ResizeObserver(()=>map.invalidateSize({animate:false})); resizeObsRef.current.observe(ref.current); }
     })();
-    return ()=>{ cancelled=true; if(onResizeRef.current) window.removeEventListener("resize",onResizeRef.current); if(resizeObsRef.current){ resizeObsRef.current.disconnect(); resizeObsRef.current=null; } };
+    return ()=>{ cancelled=true; if(onResizeRef.current) window.removeEventListener("resize",onResizeRef.current); if(resizeObsRef.current){ resizeObsRef.current.disconnect(); resizeObsRef.current=null; } if(wheelGuardRef.current){ wheelGuardRef.current.el.removeEventListener("wheel",wheelGuardRef.current.fn); wheelGuardRef.current=null; } };
   },[viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // full-screen expand: resync tiles after the container settles (100ms), Esc exits
