@@ -19,6 +19,14 @@ function centroid(points:{lat:number;lng:number}[]){ if(!points.length) return n
 function inBounds(lat:number,lng:number,b:[[number,number],[number,number]]){ return lat>=b[0][0]&&lat<=b[1][0]&&lng>=b[0][1]&&lng<=b[1][1]; }
 function boundsOf(cb:any):[[number,number],[number,number]]|null{ if(!cb) return null; const minLat=Number(cb.minLat),minLng=Number(cb.minLng),maxLat=Number(cb.maxLat),maxLng=Number(cb.maxLng); if(![minLat,minLng,maxLat,maxLng].every(Number.isFinite)) return null; return [[minLat,minLng],[maxLat,maxLng]]; }
 function pointInPolygon(lat:number,lng:number,ring:[number,number][]){ let inside=false; for(let i=0,j=ring.length-1;i<ring.length;j=i++){ const [yi,xi]=ring[i],[yj,xj]=ring[j]; if(((yi>lat)!==(yj>lat))&&(lng<(xj-xi)*(lat-yi)/(yj-yi)+xi)) inside=!inside; } return inside; }
+function polygonBounds(rings:[number,number][][]):[[number,number],[number,number]]|null{ let mnLa=Infinity,mnLo=Infinity,mxLa=-Infinity,mxLo=-Infinity; for(const ring of rings) for(const [la,lo] of ring){ if(la<mnLa)mnLa=la; if(la>mxLa)mxLa=la; if(lo<mnLo)mnLo=lo; if(lo>mxLo)mxLo=lo; } return Number.isFinite(mnLa)?[[mnLa,mnLo],[mxLa,mxLo]]:null; }
+// Any state_master tenant resolves dynamically from its state_code polygon (all 48 contiguous states).
+function stateViewFor(codeRaw:string,label:string){
+  const code=String(codeRaw||"").toUpperCase(); const rings=STATE_POLYGONS[code]; const b=rings?polygonBounds(rings):null;
+  if(b) return {center:[(b[0][0]+b[1][0])/2,(b[0][1]+b[1][1])/2] as [number,number],zoom:6,bounds:b,code,label,lock:true};
+  const sv=STATE_VIEWS[code]; if(sv) return {...sv,code,label,lock:true};
+  return null;
+}
 
 export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTenant,aids,sel,onSelect,tenants}:any){
   const ref=useRef<HTMLDivElement|null>(null); const mapRef=useRef<any>(null); const layerRef=useRef<any>(null); const LRef=useRef<any>(null);
@@ -32,8 +40,8 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
     if(profile?.role==="super_admin"&&!inspectTenant&&hqTenantId){
       const st=(tenants||[]).find((t:any)=>t.id===hqTenantId);
       if(st){
-        const sv=STATE_VIEWS[String(st.state_code||"").toUpperCase()];
-        if(sv) return {...sv,code:String(st.state_code||"").toUpperCase(),label:`${st.name} — HQ preview`,lock:true};
+        const sv=stateViewFor(st.state_code||"",`${st.name} — HQ preview`);
+        if(sv) return sv;
         const c=centroid((incidents||[]).filter((i:any)=>i.tenant_id===st.id&&i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
         return {center:c||US_VIEW.center,zoom:c?7:5,label:`${st.name} — HQ preview`};
       }
@@ -47,8 +55,8 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
         return {center:c||US_VIEW.center,zoom:c?9:5,label:eff?.name||"County"};
       }
       if(eff?.tenant_type==="state_master"){
-        const sv=STATE_VIEWS[String(eff.state_code||"").toUpperCase()];
-        if(sv) return {...sv,code:String(eff.state_code||"").toUpperCase(),label:eff.name,lock:true};
+        const sv=stateViewFor(eff.state_code||"",eff.name);
+        if(sv) return sv;
         const c=centroid(incidents.filter((i:any)=>i.lat!=null).map((i:any)=>({lat:i.lat,lng:i.lng})));
         return {center:c||US_VIEW.center,zoom:6,label:eff.name};
       }
@@ -63,7 +71,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   // Strict geography: locked state views (and real county corridors) hide every pin outside the bounds.
   const geoBounds=(view.lock||view.geo)?view.bounds:null;
   const statePoly=(view.lock&&view.code)?STATE_POLYGONS[view.code]:null;
-  const geoContains=(lat:number,lng:number)=>statePoly?pointInPolygon(lat,lng,statePoly):(!geoBounds||inBounds(lat,lng,geoBounds));
+  const geoContains=(lat:number,lng:number)=>statePoly?(Array.isArray(statePoly[0])?statePoly.some((r:any)=>pointInPolygon(lat,lng,r)):pointInPolygon(lat,lng,statePoly as any)):(!geoBounds||inBounds(lat,lng,geoBounds));
   const vendorPins=(vendors||[]).filter((v:any)=>v.status==="approved"&&v.lat!=null&&geoContains(v.lat,v.lng));
   const sosPins=(incidents||[]).filter((i:any)=>i.status!=="cleared"&&i.lat!=null&&geoContains(i.lat,i.lng));
   const patrolPins=(patrols||[]).filter((u:any)=>(u as any).lat!=null&&geoContains((u as any).lat,(u as any).lng));
@@ -78,11 +86,11 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       if(view.lock&&view.bounds){
         map.fitBounds(view.bounds,{padding:[20,20]});
         map.setMaxBounds(L.latLngBounds(view.bounds)); map.options.maxBoundsViscosity=1.0; map.setMinZoom(map.getZoom());
-        const poly=view.code?STATE_POLYGONS[view.code]:null;
-        if(poly&&poly.length>2){
-          // True state polygon mask: darken everything outside the real border (0.78 navy), outline the border.
-          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],poly],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false}).addTo(map);
-          L.polygon(poly,{color:"#60A5FA",weight:2,fillColor:"#1D4ED8",fillOpacity:0.05,interactive:false}).addTo(map);
+        const polyRings=view.code?STATE_POLYGONS[view.code]:null;
+        if(polyRings&&polyRings.length){
+          // True state polygon mask: darken everything outside the real border (0.78 navy), outline each ring.
+          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],...polyRings],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false}).addTo(map);
+          polyRings.forEach((ring:any)=>L.polygon(ring,{color:"#60A5FA",weight:2,fillColor:"#1D4ED8",fillOpacity:0.05,interactive:false}).addTo(map));
         } else {
           const [[sLa,sLo],[nLa,nLo]]=view.bounds;
           L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],[[sLa,sLo],[sLa,nLo],[nLa,nLo],[nLa,sLo]]],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false}).addTo(map);
@@ -120,7 +128,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
 
   const pillTenant=(tenants||[]).find((t:any)=>t.id===hqTenantId);
   const pillLabel=profile?.role==="super_admin"&&!inspectTenant?(pillTenant?pillTenant.name:"All 48 States (HQ)"):String(view.label||"").replace(/ — HQ preview$/,"");
-  return <section className="rounded-lg overflow-hidden border border-[#0F172A] shadow-sm">
+  return <section className="rounded-lg overflow-hidden border border-[#0F172A] shadow-sm w-full max-w-full overflow-x-hidden">
     <style>{`
       .veloz-sos-pin{display:block;width:22px;height:22px;border-radius:9999px;background:#EF4444;border:3px solid #fff;box-shadow:0 0 0 0 rgba(239,68,68,.7);animation:velozPulse 1.6s infinite}
       @keyframes velozPulse{70%{box-shadow:0 0 0 16px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
@@ -129,7 +137,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       .leaflet-container{background:#0B1220;font-family:inherit}
     `}</style>
     <div className="relative">
-      <div ref={ref} className="h-[420px] w-full z-0"/>
+      <div ref={ref} className="h-[max(540px,55vh)] w-full max-w-full z-0"/>
       <div className="absolute top-3 left-3 z-[500]">
         {pillOpen?(
           <div className="bg-[#0F172A]/95 text-white rounded-md px-3 py-2 shadow-lg min-w-[210px]">

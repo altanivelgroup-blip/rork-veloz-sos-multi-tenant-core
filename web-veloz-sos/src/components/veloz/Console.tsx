@@ -56,14 +56,14 @@ export function Console({profile,tenant,integrations,onSignOut}:{profile:Profile
   async function runDispatch(inc:any){ if(readOnly) return setMsg("Read-only inspection."); try{ const j=await api("/api/dispatch-run",{incidentId:inc.id}); setMsg(j.note||`${j.note?"":""}Offered to ${j.matches?.length||0} vendor(s) via VelozOS messaging.${j.texting?"":" SMS is not connected — approved vendors get the in-app offer; imported vendors may need a call."}`); load(); }catch(e:any){ setMsg(e.message);} }
   async function decideEst(e:any,approve:boolean){ try{ await api("/api/estimate-decide",{estimateId:e.id,approve}); setMsg(approve?"Estimate approved.":"Estimate declined."); load(); }catch(err:any){ setMsg(err.message);} }
 
-  return <div className="min-h-screen bg-[#F3F5F9]">
+  return <div className="min-h-screen bg-[#F3F5F9] w-full max-w-full overflow-x-hidden">
     <HeaderBar right={<><span className="text-sm hidden md:inline">{profile.email} · {profile.role.replaceAll("_"," ")}</span><a href="/driver" className="bg-[#EF4444] text-white text-sm font-bold rounded-md px-3 py-1.5">Driver SOS</a><button onClick={onSignOut} className="text-sm underline">Sign out</button></>} />
     <nav className="bg-[#0F172A] text-white border-t border-white/10 sticky top-16 z-30"><div className="max-w-7xl mx-auto px-4 flex gap-1 overflow-x-auto">
       {TABS.filter(t=>t!=="County recovery"||["super_admin","state_admin"].includes(profile.role)).map(t=><button key={t} onClick={()=>setTab(t)} className={`px-4 py-2.5 text-sm font-semibold whitespace-nowrap ${tab===t?"text-white border-b-2 border-[#2563EB]":"text-slate-300"}`}>{t}{t==="Vendors"&&profile.role==="super_admin"&&submissions.length>0?` (${submissions.length} pending)`:""}</button>)}
       <button onClick={load} className="ml-auto text-xs text-slate-300 px-2">↻ Refresh</button>
     </div></nav>
     {inspectTenant&&<div className="bg-amber-600 text-white text-center text-sm font-semibold py-2 px-4">Viewing {inspectTenant.name}, read only <button className="underline ml-3" onClick={()=>setInspectId(null)}>Exit inspection</button></div>}
-    <main className="max-w-7xl mx-auto px-4 py-6 space-y-5">
+    <main className="w-full max-w-full overflow-x-hidden mx-auto px-4 py-6 space-y-5">
       {msg&&<p className="bg-white border border-slate-200 rounded-lg px-4 py-3 text-sm flex justify-between">{msg}<button onClick={()=>setMsg("")} className="underline text-slate-400">dismiss</button></p>}
       {loading&&<p className="text-slate-500 text-sm">Loading…</p>}
       {tab==="Command"&&<CommandView incidents={scopeIncidents} open={open} patrols={patrols} vendors={vendors} sel={sel} setSel={setSel} logs={logs} ests={ests} advance={advance} runDispatch={runDispatch} decideEst={decideEst} readOnly={readOnly} profile={profile} tenant={tenant} reload={load} api={api} setMsg={setMsg} integrations={integrations} tenants={tenants} aids={aids} inspectTenant={inspectTenant}/>}
@@ -81,21 +81,23 @@ function CommandView(p:any){
   const cleared30=p.incidents.filter((i:any)=>i.status==="cleared"&&i.cleared_at&&new Date(i.cleared_at)>new Date(Date.now()-30*864e5)).length;
   const activePatrols=p.patrols.filter((u:any)=>u.status!=="off_duty").length;
   return <div className="grid lg:grid-cols-3 gap-5">
-    <div className="lg:col-span-2 space-y-5">
+    <div className="lg:col-span-2 space-y-5 min-w-0">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[["Open SOS (red)",p.open.filter((i:any)=>i.status==="sos_received").length,"text-red-600"],["Active incidents",p.open.length,"text-[#0F172A]"],["Cleared, 30 days",cleared30,"text-[#0F172A]"],["Patrols on duty",activePatrols,"text-[#0F172A]"]].map(([l,v,c]:any)=><Card key={l} className="p-4"><p className="text-xs uppercase text-slate-400 font-semibold">{l}</p><p className={`text-3xl font-extrabold ${c}`}>{v}</p></Card>)}
       </div>
       {p.integrations&&<p className="text-xs text-slate-500">{p.integrations.twilio?"Texting connected.":"Texting not connected — dispatch matches appear for manual calling; no text is recorded as sent."} {p.integrations.stripe?"Stripe connected.":"Stripe not connected — $150 fees stay “Not charged”."}</p>}
       <LiveOpsMap incidents={p.incidents} vendors={p.vendors} patrols={p.patrols} profile={p.profile} tenant={p.tenant} inspectTenant={p.inspectTenant} aids={p.aids} sel={p.sel} onSelect={p.setSel} tenants={p.tenants}/>
-      <Card className="p-0 overflow-hidden"><h2 className="font-extrabold text-[#0F172A] p-4 border-b">Live incidents</h2>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <Card className="p-0 overflow-hidden min-w-0"><h2 className="font-extrabold text-[#0F172A] p-4 border-b">Live incidents</h2>
         {p.open.length===0&&<div className="p-4"><Empty>No open incidents right now.</Empty></div>}
         {p.open.map((i:any)=><button key={i.id} onClick={()=>p.setSel(i)} className={`w-full text-left px-4 py-3 border-b flex items-center gap-3 hover:bg-slate-50 ${p.sel?.id===i.id?"bg-blue-50":""}`}><Badge tone={i.status==="sos_received"?"red":"blue"}>{STATUS_LABEL[i.status]}</Badge><span className="font-semibold flex-1">{i.driver_name||"Driver"} <span className="text-slate-400 font-normal">· {i.tenants?.name} · {i.highway||"Location pending"}</span></span><span className="text-xs text-slate-400">{i.eta_at?"ETA "+new Date(i.eta_at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):i.issue_type?"No responder yet":"Waiting for issue choice"}</span></button>)}
       </Card>
-      <Card className="p-4"><h3 className="font-extrabold text-[#0F172A] mb-2">Patrol units</h3>
+      <Card className="p-4 min-w-0"><h3 className="font-extrabold text-[#0F172A] mb-2">Patrol units</h3>
         {p.patrols.length===0&&<p className="text-sm text-slate-500">No patrol units set up yet.</p>}
         <ul className="text-sm space-y-1">{p.patrols.map((u:any)=><li key={u.id} className="flex justify-between"><span><b>{u.name}</b> <span className="text-slate-400">{u.tenants?.name} · {u.area_label||""}</span></span><Badge tone={u.status==="off_duty"?"slate":"green"}>{u.status.replaceAll("_"," ")}</Badge></li>)}</ul>
         {!p.readOnly&&<PatrolForm tenants={p.tenants} profile={p.profile} reload={p.reload} setMsg={p.setMsg}/>}
       </Card>
+      </div>
     </div>
     <div>
       {p.sel? <Card className="p-5 space-y-4">
