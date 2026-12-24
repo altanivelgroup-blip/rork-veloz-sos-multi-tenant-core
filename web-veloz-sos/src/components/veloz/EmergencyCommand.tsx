@@ -1,17 +1,11 @@
 import { doc, onSnapshot } from "firebase/firestore";
-import { MessageSquare, Siren } from "lucide-react";
+import { Siren } from "lucide-react";
 import { useEffect, useState } from "react";
-import { activateIncident, newIncidentId, resolveIncident, type Fix, type IncidentStatus } from "@/lib/emergency";
+import { activateIncident, newIncidentId, resolveIncident, type Fix, type IncidentDoc } from "@/lib/emergency";
+import { VelozSosCareModule } from "@/components/sos-chat/VelozSosCareModule";
 import { ensureUser, firebaseConfigured, firebaseServices } from "@/lib/firebase";
-import { EmergencyChat } from "./EmergencyChat";
 
 const KEY = "veloz-emergency-incident";
-const LABEL: Record<IncidentStatus, string> = {
-  ACTIVE: "SOS active — waiting for a responder",
-  VENDOR_ASSIGNED: "Responder assigned",
-  EN_ROUTE: "Responder en route",
-  RESOLVED: "Resolved",
-};
 
 // Waits at most 8 seconds: a missing position never holds up the SOS.
 function getFix(): Promise<Fix | null> {
@@ -35,13 +29,12 @@ function getFix(): Promise<Fix | null> {
 export function EmergencyCommand() {
   const [uid, setUid] = useState("");
   const [id, setId] = useState<string | null>(null);
-  const [status, setStatus] = useState<IncidentStatus>("ACTIVE");
+  const [incident, setIncident] = useState<IncidentDoc | null>(null);
   const [sent, setSent] = useState(false);
   const [slow, setSlow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [chat, setChat] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
   useEffect(() => {
@@ -62,7 +55,7 @@ export function EmergencyCommand() {
       { includeMetadataChanges: true },
       (snap) => {
         if (snap.exists()) {
-          setStatus(snap.data().status as IncidentStatus);
+          setIncident(snap.data() as IncidentDoc);
           if (!snap.metadata.hasPendingWrites) setSent(true);
         } else if (!snap.metadata.fromCache) {
           // An earlier alert that never reached the server.
@@ -84,8 +77,7 @@ export function EmergencyCommand() {
     setId(null);
     setSent(false);
     setSlow(false);
-    setStatus("ACTIVE");
-    setChat(false);
+    setIncident(null);
   }
 
   async function activate() {
@@ -124,7 +116,6 @@ export function EmergencyCommand() {
     }
   }
 
-  const resolved = status === "RESOLVED";
 
   return (
     <main className="min-h-dvh bg-[#070D19] text-white">
@@ -153,30 +144,12 @@ export function EmergencyCommand() {
             </label>
           </section>
         ) : (
-          <section className="flex flex-1 flex-col justify-center gap-4">
-            <div className={`rounded-lg border p-6 text-center ${resolved ? "border-white/20" : "border-[#00E5FF]/60"}`}>
-              <p className="text-2xl font-extrabold text-[#00E5FF]">
-                {sent ? (resolved ? "Resolved" : "Emergency Command Activated") : slow ? "Not sent yet" : "Sending your SOS…"}
-              </p>
-              <p className="mt-2 text-slate-300">{sent ? LABEL[status] : "Keep this page open. Call 911 if you are in danger."}</p>
-            </div>
-            {sent && (
-              <button type="button" onClick={() => setChat(true)} className="flex items-center justify-center gap-2 rounded-md bg-[#2563EB] py-4 font-bold">
-                <MessageSquare size={20} /> {resolved ? "View chat" : "Open live chat"}
-              </button>
-            )}
-            {sent && !resolved && (
-              <button type="button" onClick={() => setConfirm(true)} className="rounded-md border border-white/30 py-3 font-semibold">Mark resolved</button>
-            )}
-            {resolved && <button type="button" onClick={reset} className="rounded-md border border-white/30 py-3 font-semibold">Done</button>}
-          </section>
+          <VelozSosCareModule incidentId={id} uid={uid} incident={incident} sent={sent} slow={slow} onReset={reset} onRequestResolve={() => setConfirm(true)} />
         )}
 
         <a href="tel:911" className="rounded-md border-2 border-[#EF4444] py-3 text-center font-bold">📞 Call 911</a>
         <p className="text-center text-xs text-slate-400">Veloz SOS does not contact 911 for you.</p>
       </div>
-
-      {chat && id && <EmergencyChat incidentId={id} uid={uid} closed={resolved} onClose={() => setChat(false)} />}
 
       {confirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5" role="alertdialog" aria-modal="true" aria-label="Mark resolved">

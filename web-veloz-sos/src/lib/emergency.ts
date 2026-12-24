@@ -3,7 +3,10 @@ import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { ensureUser, firebaseServices } from "./firebase";
 import { stateCodeAt } from "./state-code";
 
-export type IncidentStatus = "ACTIVE" | "VENDOR_ASSIGNED" | "EN_ROUTE" | "RESOLVED";
+export type IncidentStatus = "ACTIVE" | "ACKNOWLEDGED" | "DISPATCHED" | "RESOLVED";
+export type SafetyStatus = "SAFE" | "NEEDS_POLICE" | "UNCONFIRMED";
+export type SenderRole = "MOTORIST" | "CENTRAL_OPS" | "VENDOR" | "SYSTEM";
+export type MessageType = "text" | "safety_checkin" | "vendor_assigned" | "system" | "photo";
 
 export type Fix = {
   lat: number;
@@ -13,12 +16,41 @@ export type Fix = {
   speed: number | null;
 };
 
+export type Telemetry = {
+  lat: number | null;
+  lng: number | null;
+  accuracy: number | null;
+  heading: number | null;
+  speed: number | null;
+  stateCode: string | null;
+  gpsVerified: boolean;
+  locationNote: string | null;
+};
+
+export type IncidentDoc = {
+  status: string;
+  acknowledgedAt?: unknown;
+  acknowledgedByName?: string | null;
+  safetyConfirmed?: boolean | null;
+  safetyStatus?: string | null;
+  safetyConfirmedAt?: unknown;
+  assignedVendorId?: string | null;
+  assignedVendorName?: string | null;
+  assignedVendorPhone?: string | null;
+  assignedVendorType?: string | null;
+  assignedVendorEtaMinutes?: number | null;
+  resolvedAt?: unknown;
+  telemetry?: Telemetry | null;
+};
+
 export type ChatItem = {
   id: string;
   senderId: string;
   senderRole: string;
+  senderName: string | null;
+  messageType: string | null;
   text: string;
-  imageUrl: string | null;
+  photoUrl: string | null;
 };
 
 export function newIncidentId() {
@@ -34,6 +66,17 @@ export async function activateIncident(id: string, fix: Fix | null, locationNote
     sourceApp: "VELOZ_SOS",
     serviceTier: "PASSENGER",
     status: "ACTIVE" satisfies IncidentStatus,
+    acknowledgedAt: null,
+    acknowledgedByName: null,
+    safetyConfirmed: null,
+    safetyStatus: "UNCONFIRMED" satisfies SafetyStatus,
+    safetyConfirmedAt: null,
+    assignedVendorId: null,
+    assignedVendorName: null,
+    assignedVendorPhone: null,
+    assignedVendorType: null,
+    assignedVendorEtaMinutes: null,
+    resolvedAt: null,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -58,36 +101,71 @@ export async function activateIncident(id: string, fix: Fix | null, locationNote
   });
   batch.set(doc(collection(db, "sosMessages", id, "items")), {
     senderId: user.uid,
-    senderRole: "SYSTEM",
+    senderRole: "SYSTEM" satisfies SenderRole,
+    senderName: "VelozSOS",
+    messageType: "system" satisfies MessageType,
     text: "SOS activated",
-    imageUrl: null,
+    photoUrl: null,
     createdAt: serverTimestamp(),
   });
   await batch.commit();
 }
 
-async function addItem(id: string, text: string, imageUrl: string | null, senderRole = "DRIVER") {
+async function addItem(
+  id: string,
+  fields: { text: string; photoUrl: string | null; senderRole: SenderRole; senderName: string; messageType: MessageType },
+) {
   const user = await ensureUser();
   const { db } = firebaseServices();
   const batch = writeBatch(db);
   batch.set(doc(collection(db, "sosMessages", id, "items")), {
     senderId: user.uid,
-    senderRole,
-    text,
-    imageUrl,
+    senderRole: fields.senderRole,
+    senderName: fields.senderName,
+    messageType: fields.messageType,
+    text: fields.text,
+    photoUrl: fields.photoUrl,
     createdAt: serverTimestamp(),
   });
-  batch.update(doc(db, "sosMessages", id), { lastMessage: text || "Photo", updatedAt: serverTimestamp() });
+  batch.update(doc(db, "sosMessages", id), { lastMessage: fields.text || "Photo", updatedAt: serverTimestamp() });
   await batch.commit();
 }
 
-export const sendMessage = (id: string, text: string) => addItem(id, text, null);
+export const sendMessage = (id: string, text: string) =>
+  addItem(id, { text, photoUrl: null, senderRole: "MOTORIST", senderName: "Motorist", messageType: "text" });
 
 export async function sendPhoto(id: string, file: File) {
   await ensureUser();
   const target = ref(firebaseServices().storage, `sos_uploads/${id}/${Date.now()}.jpg`);
   await uploadBytes(target, file, { contentType: file.type });
-  await addItem(id, "", await getDownloadURL(target));
+  await addItem(id, { text: "", photoUrl: await getDownloadURL(target), senderRole: "MOTORIST", senderName: "Motorist", messageType: "photo" });
+}
+
+/** One-tap safety check-in: incident fields and the chat timeline entry land together. */
+export async function confirmSafety(id: string, safe: boolean) {
+  const user = await ensureUser();
+  const { db } = firebaseServices();
+  const batch = writeBatch(db);
+  batch.update(doc(db, "sosIncidents", id), {
+    safetyConfirmed: safe,
+    safetyStatus: (safe ? "SAFE" : "NEEDS_POLICE") satisfies SafetyStatus,
+    safetyConfirmedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  const text = safe
+    ? "Safety Check-In Confirmed: Driver confirmed they are in a safe location."
+    : "Urgent: Driver reported they are NOT in a safe location and may need police assistance.";
+  batch.set(doc(collection(db, "sosMessages", id, "items")), {
+    senderId: user.uid,
+    senderRole: "MOTORIST" satisfies SenderRole,
+    senderName: "Motorist",
+    messageType: "safety_checkin" satisfies MessageType,
+    text,
+    photoUrl: null,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(doc(db, "sosMessages", id), { lastMessage: text, updatedAt: serverTimestamp() });
+  await batch.commit();
 }
 
 export async function resolveIncident(id: string) {
@@ -96,5 +174,11 @@ export async function resolveIncident(id: string) {
     resolvedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  await addItem(id, "Marked resolved by the driver", null, "SYSTEM");
+  await addItem(id, {
+    text: "Marked resolved by the driver",
+    photoUrl: null,
+    senderRole: "SYSTEM",
+    senderName: "VelozSOS",
+    messageType: "system",
+  });
 }

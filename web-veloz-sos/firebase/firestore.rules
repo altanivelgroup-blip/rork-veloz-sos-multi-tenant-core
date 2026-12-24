@@ -24,8 +24,11 @@ service cloud.firestore {
           && request.resource.data.status == 'RESOLVED'
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'resolvedAt', 'updatedAt']))
+        || (signedIn() && resource.data.createdBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['safetyConfirmed', 'safetyStatus', 'safetyConfirmedAt', 'updatedAt']))
         || (isParticipant(id) && resource.data.createdBy != request.auth.uid
-          && request.resource.data.status in ['EN_ROUTE', 'RESOLVED']
+          && request.resource.data.status in ['ACKNOWLEDGED', 'DISPATCHED', 'RESOLVED']
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'resolvedAt', 'updatedAt']));
     }
