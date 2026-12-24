@@ -9,6 +9,7 @@ const TABS=["Command","Incidents","Vendors","Tenants","Billing","County recovery
 
 export function Console({profile,tenant,integrations,onSignOut}:{profile:Profile;tenant:Tenant|null;integrations:{stripe:boolean;twilio:boolean};onSignOut:()=>void}){
   const [tab,setTab]=useState<(typeof TABS)[number]>("Command");
+  const [provisionPrefill,setProvisionPrefill]=useState<any>(null); // HQ map "Provision State" shortcut -> Tenants form prefill
   const [tenants,setTenants]=useState<Tenant[]>([]);
   const [incidents,setIncidents]=useState<any[]>([]); const [vendors,setVendors]=useState<any[]>([]);
   const [patrols,setPatrols]=useState<any[]>([]); const [submissions,setSubmissions]=useState<any[]>([]);
@@ -66,10 +67,10 @@ export function Console({profile,tenant,integrations,onSignOut}:{profile:Profile
     <main className="w-full max-w-full overflow-x-hidden mx-auto px-4 py-6 space-y-5">
       {msg&&<p className="bg-white border border-slate-200 rounded-lg px-4 py-3 text-sm flex justify-between">{msg}<button onClick={()=>setMsg("")} className="underline text-slate-400">dismiss</button></p>}
       {loading&&<p className="text-slate-500 text-sm">Loading…</p>}
-      {tab==="Command"&&<CommandView incidents={scopeIncidents} open={open} patrols={patrols} vendors={vendors} sel={sel} setSel={setSel} logs={logs} ests={ests} advance={advance} runDispatch={runDispatch} decideEst={decideEst} readOnly={readOnly} profile={profile} tenant={tenant} reload={load} api={api} setMsg={setMsg} integrations={integrations} tenants={tenants} aids={aids} inspectTenant={inspectTenant}/>}
+      {tab==="Command"&&<CommandView incidents={scopeIncidents} open={open} patrols={patrols} vendors={vendors} sel={sel} setSel={setSel} logs={logs} ests={ests} advance={advance} runDispatch={runDispatch} decideEst={decideEst} readOnly={readOnly} profile={profile} tenant={tenant} reload={load} api={api} setMsg={setMsg} integrations={integrations} tenants={tenants} aids={aids} inspectTenant={inspectTenant} onProvisionState={(code:string,name:string)=>{setProvisionPrefill({name,state_code:code});setTab("Tenants");}}/>}
       {tab==="Incidents"&&<Card className="p-0 overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-3">Status</th><th>Driver / unit</th><th>Tenant</th><th>Highway</th><th>Need</th><th>Responder</th><th>ETA</th><th>Fee</th><th></th></tr></thead><tbody>{scopeIncidents.map(i=><tr key={i.id} className="border-t"><td className="p-3"><Badge tone={i.status==="sos_received"?"red":i.status==="cleared"?"green":"blue"}>{STATUS_LABEL[i.status]}</Badge></td><td>{i.driver_name||"—"}</td><td>{i.tenants?.name}</td><td>{i.highway||"—"} {i.milepost||""}{!i.gps_verified&&<Badge tone="amber"> not GPS verified</Badge>}</td><td>{ISSUES.find(x=>x.id===i.issue_type)?.label||"Not picked yet"}</td><td>{i.vendors?.company_name||"Unassigned"}</td><td>{i.eta_at?new Date(i.eta_at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"—"}</td><td>{i.dispatch_fee_status}</td><td><button className="text-[#2563EB] font-semibold" onClick={()=>{setSel(i); setTab("Command");}}>Open</button></td></tr>)}</tbody></table>{!scopeIncidents.length&&<div className="p-6"><Empty>No incidents yet. Drivers open the Driver SOS page to send one.</Empty></div>}</Card>}
       {tab==="Vendors"&&<VendorsView vendors={vendors} submissions={submissions} profile={profile} reload={load} setMsg={setMsg} rotations={rotations} tenant={tenant}/>}
-      {tab==="Tenants"&&<TenantsView tenants={tenants} profiles={profiles} profile={profile} tenant={tenant} reload={load} api={api} setMsg={setMsg} setTab={setTab}/>}
+      {tab==="Tenants"&&<TenantsView tenants={tenants} profiles={profiles} profile={profile} tenant={tenant} reload={load} api={api} setMsg={setMsg} setTab={setTab} provisionPrefill={provisionPrefill}/>}
       {tab==="Billing"&&<BillingView profile={profile} tenant={tenant} tenants={tenants} incidents={incidents} counties={counties} integrations={integrations} reload={load} setMsg={setMsg} readOnly={readOnly}/>}
       {tab==="County recovery"&&<RecoveryView counties={counties} stateTenant={stateTenant||tenant} cost={cost} received={received} rec={rec} month={month} setMonth={setMonth} payments={payments} patrols={patrols} incidents={incidents} aids={aids} reload={load} api={api} setMsg={setMsg} setInspectId={setInspectId} profile={profile} integrations={integrations}/>}
     </main>
@@ -86,7 +87,7 @@ function CommandView(p:any){
         {[["Open SOS (red)",p.open.filter((i:any)=>i.status==="sos_received").length,"text-red-600"],["Active incidents",p.open.length,"text-[#0F172A]"],["Cleared, 30 days",cleared30,"text-[#0F172A]"],["Patrols on duty",activePatrols,"text-[#0F172A]"]].map(([l,v,c]:any)=><Card key={l} className="p-4"><p className="text-xs uppercase text-slate-400 font-semibold">{l}</p><p className={`text-3xl font-extrabold ${c}`}>{v}</p></Card>)}
       </div>
       {p.integrations&&<p className="text-xs text-slate-500">{p.integrations.twilio?"Texting connected.":"Texting not connected — dispatch matches appear for manual calling; no text is recorded as sent."} {p.integrations.stripe?"Stripe connected.":"Stripe not connected — $150 fees stay “Not charged”."}</p>}
-      <LiveOpsMap incidents={p.incidents} vendors={p.vendors} patrols={p.patrols} profile={p.profile} tenant={p.tenant} inspectTenant={p.inspectTenant} aids={p.aids} sel={p.sel} onSelect={p.setSel} tenants={p.tenants}/>
+      <LiveOpsMap incidents={p.incidents} vendors={p.vendors} patrols={p.patrols} profile={p.profile} tenant={p.tenant} inspectTenant={p.inspectTenant} aids={p.aids} sel={p.sel} onSelect={p.setSel} tenants={p.tenants} onProvisionState={p.onProvisionState}/>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <Card className="p-0 overflow-hidden min-w-0"><h2 className="font-extrabold text-[#0F172A] p-4 border-b">Live incidents</h2>
         {p.open.length===0&&<div className="p-4"><Empty>No open incidents right now.</Empty></div>}
@@ -184,9 +185,10 @@ function VendorsView({vendors,submissions,profile,reload,setMsg,rotations,tenant
   </div>;
 }
 
-function TenantsView({tenants,profiles,profile,tenant,reload,api,setMsg,setTab}:any){
+function TenantsView({tenants,profiles,profile,tenant,reload,api,setMsg,setTab,provisionPrefill}:any){
   const [inv,setInv]=useState({email:"",role:"dispatcher",tenantId:tenant?.id||""}); const [lastLink,setLastLink]=useState("");
   const [newTenant,setNewTenant]=useState({name:"",type:"state_master",state_code:"TX"});
+  useEffect(()=>{ if(provisionPrefill) setNewTenant({name:provisionPrefill.name||"",type:"state_master",state_code:provisionPrefill.state_code||"TX"}); },[provisionPrefill]);
   const editable=tenant;
   return <div className="space-y-5">
     <div className="grid md:grid-cols-2 gap-5">
@@ -195,6 +197,7 @@ function TenantsView({tenants,profiles,profile,tenant,reload,api,setMsg,setTab}:
         {profile.role==="super_admin"&&<form className="mt-4 space-y-2 border-t pt-3" onSubmit={async(e)=>{e.preventDefault(); const {error}=await supabase.from("tenants").insert({name:newTenant.name,tenant_type:newTenant.type,state_code:newTenant.state_code,status:"invited"}); setMsg(error?error.message:"Tenant created — invite its first admin below."); if(!error) reload();}}>
           <p className={labelCls}>New state / commercial tenant (HQ)</p>
           <input className={inputCls} required placeholder="Name" value={newTenant.name} onChange={e=>setNewTenant({...newTenant,name:e.target.value})}/>
+          <input className={inputCls} placeholder="State code (e.g. TX)" maxLength={2} value={newTenant.state_code} onChange={e=>setNewTenant({...newTenant,state_code:e.target.value.toUpperCase()})}/>
           <select className={inputCls} value={newTenant.type} onChange={e=>setNewTenant({...newTenant,type:e.target.value})}><option value="state_master">State</option><option value="commercial">Commercial carrier</option></select>
           <Btn type="submit" color="ghost">Create tenant</Btn></form>}
         {["state_admin","super_admin"].includes(profile.role)&&<Btn className="mt-4" onClick={()=>setTab("County recovery")}>Add a county or city →</Btn>}

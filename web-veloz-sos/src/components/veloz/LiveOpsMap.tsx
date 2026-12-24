@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
-import { STATE_POLYGONS } from "./statePolygons";
+import { STATE_POLYGONS, STATE_LIST, STATE_NAMES } from "./statePolygons";
 
 // Tenant-scoped live operations map (USGS satellite imagery + dark labels, no API key).
 // Data arrives already RLS-filtered from the console; this component additionally
@@ -28,17 +28,24 @@ function stateViewFor(codeRaw:string,label:string){
   return null;
 }
 
-export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTenant,aids,sel,onSelect,tenants}:any){
+export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTenant,aids,sel,onSelect,tenants,onProvisionState}:any){
   const ref=useRef<HTMLDivElement|null>(null); const mapRef=useRef<any>(null); const layerRef=useRef<any>(null); const LRef=useRef<any>(null);
   const [layers,setLayers]=useState({sos:true,vendors:true,patrols:true});
-  const [hqTenantId,setHqTenantId]=useState(""); // super_admin demo preview only; never changes access
+  const [hqTenantId,setHqTenantId]=useState(""); // HQ preview only, never changes access: "" = all HQ, "tenant:<id>" = active tenant, "state:<CODE>" = demo territory
+  const hqDemoCode=hqTenantId.startsWith("state:")?hqTenantId.slice(6):null;
+  const hqTenantSelId=hqTenantId.startsWith("tenant:")?hqTenantId.slice(7):null;
+  const isHqSwitcher=profile?.role==="super_admin"&&!inspectTenant;
   const [pillOpen,setPillOpen]=useState(false); // tenant pill: compact by default, expands on click, collapses on select
   const viewKey=`${profile?.role}|${inspectTenant?.id||tenant?.id||""}|${hqTenantId}`;
   const view:any=useMemo(()=>{
     const eff=inspectTenant||tenant;
-    // HQ Tenant View Switcher: preview one state tenant's locked map without logging out.
-    if(profile?.role==="super_admin"&&!inspectTenant&&hqTenantId){
-      const st=(tenants||[]).find((t:any)=>t.id===hqTenantId);
+    // HQ switcher: preview an active tenant's state, or any of the 48 states as an unassigned territory demo.
+    if(profile?.role==="super_admin"&&!inspectTenant&&hqDemoCode){
+      const sv=stateViewFor(hqDemoCode,`${STATE_NAMES[hqDemoCode]||hqDemoCode} — HQ preview`);
+      if(sv) return sv;
+    }
+    if(profile?.role==="super_admin"&&!inspectTenant&&hqTenantSelId){
+      const st=(tenants||[]).find((t:any)=>t.id===hqTenantSelId);
       if(st){
         const sv=stateViewFor(st.state_code||"",`${st.name} — HQ preview`);
         if(sv) return sv;
@@ -126,8 +133,10 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
     }
   },[incidents,vendors,patrols,sel,layers,viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pillTenant=(tenants||[]).find((t:any)=>t.id===hqTenantId);
-  const pillLabel=profile?.role==="super_admin"&&!inspectTenant?(pillTenant?pillTenant.name:"All 48 States (HQ)"):String(view.label||"").replace(/ — HQ preview$/,"");
+  const pillTenant=(tenants||[]).find((t:any)=>t.id===hqTenantSelId);
+  const activeStateTenants=(tenants||[]).filter((t:any)=>t.tenant_type==="state_master");
+  const demoUnassigned=!!(isHqSwitcher&&hqDemoCode&&!activeStateTenants.some((t:any)=>String(t.state_code||"").toUpperCase()===hqDemoCode));
+  const pillLabel=isHqSwitcher?(pillTenant?pillTenant.name:hqDemoCode?(STATE_NAMES[hqDemoCode]||hqDemoCode):"All 48 States (HQ)"):String(view.label||"").replace(/ — HQ preview$/,"");
   return <section className="rounded-lg overflow-hidden border border-[#0F172A] shadow-sm w-full max-w-full overflow-x-hidden">
     <style>{`
       .veloz-sos-pin{display:block;width:22px;height:22px;border-radius:9999px;background:#EF4444;border:3px solid #fff;box-shadow:0 0 0 0 rgba(239,68,68,.7);animation:velozPulse 1.6s infinite}
@@ -143,16 +152,25 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
           <div className="bg-[#0F172A]/95 text-white rounded-md px-3 py-2 shadow-lg min-w-[210px]">
             <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={()=>setPillOpen(false)} aria-expanded={pillOpen}><span className="text-xs font-extrabold tracking-wide">LIVE OPERATIONS MAP</span><span className="text-[11px] text-sky-300 font-bold">▴</span></button>
             <p className="text-[11px] text-slate-300 pt-0.5">{view.label} · {profile?.role?.replaceAll("_"," ")}</p>
-            {profile?.role==="super_admin"&&!inspectTenant&&<label className="block pt-1.5"><span className="text-[10px] font-bold tracking-wide text-slate-400">VIEW TENANT</span><select aria-label="View tenant" className="mt-0.5 w-full bg-white/10 border border-white/25 rounded px-1.5 py-1 text-[11px] text-white [color-scheme:dark]" value={hqTenantId} onChange={e=>{setHqTenantId(e.target.value);setPillOpen(false);}}><option value="">All 48 States (HQ)</option>{(tenants||[]).filter((t:any)=>t.tenant_type==="state_master").map((t:any)=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
-            {profile?.role==="super_admin"&&hqTenantId&&<p className="text-[10px] text-slate-400 pt-1">Preview only — your HQ access and the lists below still show every tenant.</p>}
+            {isHqSwitcher&&<label className="block pt-1.5"><span className="text-[10px] font-bold tracking-wide text-slate-400">VIEW TENANT</span><select aria-label="View tenant" className="mt-0.5 w-full bg-white/10 border border-white/25 rounded px-1.5 py-1 text-[11px] text-white [color-scheme:dark]" value={hqTenantId} onChange={e=>{setHqTenantId(e.target.value);setPillOpen(false);}}><option value="">All 48 States (HQ)</option>{activeStateTenants.length>0&&<optgroup label="Active State Tenants">{activeStateTenants.map((t:any)=><option key={t.id} value={`tenant:${t.id}`}>{t.name}</option>)}</optgroup>}<optgroup label="All 48 Contiguous States (Demo / Territory Preview)">{STATE_LIST.map((st:any)=><option key={st.code} value={`state:${st.code}`}>{st.name}</option>)}</optgroup></select></label>}
+            {isHqSwitcher&&hqTenantId&&<p className="text-[10px] text-slate-400 pt-1">Preview only — your HQ access and the lists below still show every tenant.</p>}
+            {demoUnassigned&&<p className="text-[11px] text-amber-300 font-semibold pt-1">Unassigned Territory · <button type="button" className="underline" onClick={()=>{onProvisionState?.(hqDemoCode,STATE_NAMES[hqDemoCode]||hqDemoCode);setPillOpen(false);}}>Provision State</button></p>}
             {view.lock&&<p className="text-[11px] text-sky-300 font-semibold pt-1">State boundary lock on — outside the true state border masked, pins outside hidden.</p>}
             {aidActive&&<p className="text-[11px] text-amber-300 font-semibold">Mutual aid active — partner county units included</p>}
           </div>
+        ):isHqSwitcher?(
+          <div className="flex flex-col items-start gap-1.5">
+            <button type="button" onClick={()=>setPillOpen(true)} aria-expanded={pillOpen} className="bg-[#0F172A]/95 text-white rounded-full pl-3 pr-2.5 py-1.5 shadow-lg flex items-center gap-1.5 hover:bg-[#0F172A]">
+              <span className="w-2 h-2 rounded-full bg-[#EF4444] animate-pulse shrink-0"/>
+              <span className="text-[11px] font-extrabold tracking-wide whitespace-nowrap">LIVE MAP: {pillLabel} <span className="text-sky-300">▾</span></span>
+            </button>
+            {demoUnassigned&&<button type="button" onClick={()=>onProvisionState?.(hqDemoCode,STATE_NAMES[hqDemoCode]||hqDemoCode)} className="bg-[#0F172A]/95 text-amber-300 rounded-full px-2.5 py-1 shadow-lg text-[10px] font-bold whitespace-nowrap hover:text-amber-200">Unassigned Territory • Provision State →</button>}
+          </div>
         ):(
-          <button type="button" onClick={()=>setPillOpen(true)} aria-expanded={pillOpen} className="bg-[#0F172A]/95 text-white rounded-full pl-3 pr-2.5 py-1.5 shadow-lg flex items-center gap-1.5 hover:bg-[#0F172A]">
-            <span className="w-2 h-2 rounded-full bg-[#EF4444] animate-pulse shrink-0"/>
-            <span className="text-[11px] font-extrabold tracking-wide whitespace-nowrap">LIVE MAP: {pillLabel} <span className="text-sky-300">▾</span></span>
-          </button>
+          <span className="bg-[#0F172A]/95 text-white rounded-full pl-3 pr-2.5 py-1.5 shadow-lg flex items-center gap-1.5" aria-label={`Locked to ${pillLabel}`}>
+            <span className="w-2 h-2 rounded-full bg-[#2563EB] shrink-0"/>
+            <span className="text-[11px] font-extrabold tracking-wide whitespace-nowrap">LIVE MAP: {pillLabel}</span>
+          </span>
         )}
       </div>
       <div className="absolute top-3 right-3 z-[500] bg-[#0F172A]/95 text-white rounded-md px-3 py-2 text-xs space-y-1.5">
