@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import { STATE_POLYGONS, STATE_LIST, STATE_NAMES } from "./statePolygons";
 
-// Tenant-scoped live operations map (USGS satellite imagery + dark labels, no API key).
+// Tenant-scoped live operations map: darkened Esri satellite + Interstate shields by default
+// (Tactical Dark / Daylight Street switchable in the LAYERS panel), no API key needed.
 // Data arrives already RLS-filtered from the console; this component additionally
 // centers/zooms by role and filters vendor pins to the visible geography.
 const STATE_VIEWS: Record<string,{center:[number,number];zoom:number;bounds:[[number,number],[number,number]]}> = {
@@ -31,6 +32,11 @@ function stateViewFor(codeRaw:string,label:string){
 export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTenant,aids,sel,onSelect,tenants,onProvisionState}:any){
   const ref=useRef<HTMLDivElement|null>(null); const mapRef=useRef<any>(null); const layerRef=useRef<any>(null); const LRef=useRef<any>(null);
   const [layers,setLayers]=useState({sos:true,vendors:true,patrols:true});
+  const [baseMode,setBaseMode]=useState<"satellite"|"dark"|"daylight">("satellite");
+  const baseModeRef=useRef(baseMode);
+  const baseRef=useRef<any>(null);
+  const onResizeRef=useRef<(()=>void)|null>(null);
+  const resizeObsRef=useRef<ResizeObserver|null>(null);
   const [hqTenantId,setHqTenantId]=useState(""); // HQ preview only, never changes access: "" = all HQ, "tenant:<id>" = active tenant, "state:<CODE>" = demo territory
   const hqDemoCode=hqTenantId.startsWith("state:")?hqTenantId.slice(6):null;
   const hqTenantSelId=hqTenantId.startsWith("tenant:")?hqTenantId.slice(7):null;
@@ -83,43 +89,71 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   const sosPins=(incidents||[]).filter((i:any)=>i.status!=="cleared"&&i.lat!=null&&geoContains(i.lat,i.lng));
   const patrolPins=(patrols||[]).filter((u:any)=>(u as any).lat!=null&&geoContains((u as any).lat,(u as any).lng));
 
+  function applyBaseMode(mode:string){
+    const map=mapRef.current; if(!map||!baseRef.current) return;
+    Object.values(baseRef.current).flat().forEach((l:any)=>{ if(map.hasLayer(l)) map.removeLayer(l); });
+    ((baseRef.current as any)[mode]||[]).forEach((l:any)=>l.addTo(map));
+  }
+
   // init map once per view scope
   useEffect(()=>{
     let cancelled=false;
-    (async()=>{
+    void (async()=>{
       const L=(await import("leaflet")).default; if(cancelled||!ref.current) return; LRef.current=L;
       if(mapRef.current){ mapRef.current.remove(); mapRef.current=null; }
+      baseRef.current=null;
       const map=L.map(ref.current,{scrollWheelZoom:true}).setView(view.center,view.zoom);
+      // Base layers created once per scope; the LAYERS switcher toggles them without recreating the map.
+      // Satellite mode: darkened Esri imagery + Transportation overlay (bright yellow/white Interstates
+      // and official shields) + Boundaries & Places labels, stacked in overlayPane at zIndex 450/460.
+      const satBase=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri World Imagery",maxZoom:18,className:"veloz-sat-darken"});
+      const satTrans=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri World Transportation",maxZoom:18,pane:"overlayPane",zIndex:450});
+      const satLabels=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri boundaries & places",maxZoom:18,pane:"overlayPane",zIndex:460,opacity:0.95});
+      const darkBase=L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",{attribution:"© OpenStreetMap contributors © CARTO",maxZoom:19,subdomains:"abcd"});
+      const dayBase=L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{attribution:"© OpenStreetMap contributors © CARTO",maxZoom:19,subdomains:"abcd"});
+      baseRef.current={satellite:[satBase,satTrans,satLabels],dark:[darkBase],daylight:[dayBase]};
+      mapRef.current=map;
+      applyBaseMode(baseModeRef.current);
       if(view.lock&&view.bounds){
         map.fitBounds(view.bounds,{padding:[20,20]});
         map.setMaxBounds(L.latLngBounds(view.bounds)); map.options.maxBoundsViscosity=1.0; map.setMinZoom(map.getZoom());
         const polyRings=view.code?STATE_POLYGONS[view.code]:null;
         if(polyRings&&polyRings.length){
           // True state polygon mask: darken everything outside the real border (0.78 navy), outline each ring.
-          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],...polyRings],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false}).addTo(map);
-          polyRings.forEach((ring:any)=>L.polygon(ring,{color:"#60A5FA",weight:2,fillColor:"#1D4ED8",fillOpacity:0.05,interactive:false}).addTo(map));
+          // Mask lives in markerPane so it stays above the overlayPane highway/label tiles while
+          // beacon markers (added later, same pane) still render on top.
+          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],...polyRings],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false,pane:"markerPane"}).addTo(map);
+          polyRings.forEach((ring:any)=>L.polygon(ring,{color:"#60A5FA",weight:2,fillColor:"#1D4ED8",fillOpacity:0.05,interactive:false,pane:"markerPane"}).addTo(map));
         } else {
           const [[sLa,sLo],[nLa,nLo]]=view.bounds;
-          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],[[sLa,sLo],[sLa,nLo],[nLa,nLo],[nLa,sLo]]],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false}).addTo(map);
+          L.polygon([[[-90,-180],[-90,180],[90,180],[90,-180]],[[sLa,sLo],[sLa,nLo],[nLa,nLo],[nLa,sLo]]],{color:"transparent",fillColor:"#0F172A",fillOpacity:0.78,interactive:false,pane:"markerPane"}).addTo(map);
         }
       }
-      L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",{attribution:"USGS National Map imagery",maxZoom:18}).addTo(map);
-      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{attribution:"Esri reference labels",maxZoom:18,opacity:0.9}).addTo(map);
-      if(view.bounds&&!view.lock) L.rectangle(view.bounds,{color:"#3B82F6",weight:1.5,dashArray:"6 5",fillColor:"#1D4ED8",fillOpacity:0.06}).addTo(map);
-      layerRef.current=L.layerGroup().addTo(map); mapRef.current=map;
+      if(view.bounds&&!view.lock) L.rectangle(view.bounds,{color:"#3B82F6",weight:1.5,dashArray:"6 5",fillColor:"#1D4ED8",fillOpacity:0.06,pane:"markerPane"}).addTo(map);
+      layerRef.current=L.layerGroup().addTo(map);
+      requestAnimationFrame(()=>{ if(!cancelled) map.invalidateSize(); });
+      onResizeRef.current=()=>map.invalidateSize();
+      window.addEventListener("resize",onResizeRef.current);
+      if(typeof ResizeObserver!=="undefined"&&ref.current){ resizeObsRef.current=new ResizeObserver(()=>map.invalidateSize()); resizeObsRef.current.observe(ref.current); }
     })();
-    return ()=>{ cancelled=true; };
+    return ()=>{ cancelled=true; if(onResizeRef.current) window.removeEventListener("resize",onResizeRef.current); if(resizeObsRef.current){ resizeObsRef.current.disconnect(); resizeObsRef.current=null; } };
   },[viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // base-layer switcher (LAYERS panel pill)
+  useEffect(()=>{ baseModeRef.current=baseMode; applyBaseMode(baseMode); },[baseMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // redraw pins/route on data or selection change
   useEffect(()=>{
     const L=LRef.current, group=layerRef.current; if(!L||!group) return;
     group.clearLayers();
-    const sosIcon=L.divIcon({className:"",html:'<span class="veloz-sos-pin"></span>',iconSize:[22,22],iconAnchor:[11,11]});
-    const vendorIcon=L.divIcon({className:"",html:'<span class="veloz-vendor-pin"></span>',iconSize:[14,14],iconAnchor:[7,7]});
-    const patrolIcon=L.divIcon({className:"",html:'<span class="veloz-patrol-pin">P</span>',iconSize:[18,18],iconAnchor:[9,9]});
-    if(layers.vendors) vendorPins.forEach((v:any)=>{ L.marker([v.lat,v.lng],{icon:vendorIcon}).bindPopup(`<b>${v.company_name}</b><br/>Approved vendor · ${v.city||""} ${v.state||""}`).addTo(group); });
-    if(layers.patrols) patrolPins.forEach((u:any)=>{ L.marker([(u as any).lat,(u as any).lng],{icon:patrolIcon}).bindPopup(`<b>${u.name}</b><br/>Patrol unit · ${String(u.status).replaceAll("_"," ")}`).addTo(group); });
+    // Concentric sonar-pulse beacons (veloz-sonar-pulse in index.css): red SOS x2 rings,
+    // emerald/cyan vendors (ring pair only while assigned), amber square-P patrol (ring while active).
+    const assignedVendorIds=new Set(sosPins.map((i:any)=>i.assigned_vendor_id).filter(Boolean));
+    const sosIcon=L.divIcon({className:"",html:'<div class="veloz-beacon veloz-beacon-sos"><span class="veloz-ring"></span><span class="veloz-ring r2"></span><span class="veloz-core"></span><span class="veloz-badge">SOS</span></div>',iconSize:[44,44],iconAnchor:[22,22]});
+    const vendorIconFor=(v:any)=>{ const assigned=assignedVendorIds.has(v.id); const cls=v.vehicle_tier==="commercial"?"veloz-beacon-vendor-cyan":"veloz-beacon-vendor"; return L.divIcon({className:"",html:`<div class="veloz-beacon ${cls}">${assigned?'<span class="veloz-ring"></span><span class="veloz-ring r2"></span>':""}<span class="veloz-core"></span></div>`,iconSize:[44,44],iconAnchor:[22,22]}); };
+    const patrolIconFor=(u:any)=>{ const active=["available","assigned","active","on_duty"].includes(String(u.status||"").toLowerCase()); return L.divIcon({className:"",html:`<div class="veloz-beacon veloz-beacon-patrol">${active?'<span class="veloz-ring"></span>':""}<span class="veloz-p">P</span></div>`,iconSize:[44,44],iconAnchor:[22,22]}); };
+    if(layers.vendors) vendorPins.forEach((v:any)=>{ L.marker([v.lat,v.lng],{icon:vendorIconFor(v)}).bindPopup(`<b>${v.company_name}</b><br/>Approved vendor · ${v.city||""} ${v.state||""}`).addTo(group); });
+    if(layers.patrols) patrolPins.forEach((u:any)=>{ L.marker([(u as any).lat,(u as any).lng],{icon:patrolIconFor(u)}).bindPopup(`<b>${u.name}</b><br/>Patrol unit · ${String(u.status).replaceAll("_"," ")}`).addTo(group); });
     if(layers.sos) sosPins.forEach((i:any)=>{
       const m=L.marker([i.lat,i.lng],{icon:sosIcon}).bindPopup(`<b>${i.driver_name||"Driver"}</b><br/>${i.highway||"SOS location"} ${i.milepost||""}<br/>${i.issue_type?String(i.issue_type).replaceAll("_"," "):"Issue not picked yet"}`).addTo(group);
       m.on("click",()=>onSelect(i));
@@ -129,7 +163,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       const v=(vendors||[]).find((x:any)=>x.id===sel.assigned_vendor_id&&x.lat!=null);
       const u=(patrols||[]).find((x:any)=>x.id===sel.assigned_patrol_id&&(x as any).lat!=null);
       const target=v?[v.lat,v.lng]:(u?[(u as any).lat,(u as any).lng]:null);
-      if(target) L.polyline([[sel.lat,sel.lng],target],{color:"#60A5FA",weight:3,dashArray:"8 6"}).addTo(group);
+      if(target) L.polyline([[sel.lat,sel.lng],target],{color:"#60A5FA",weight:3,dashArray:"8 6",pane:"markerPane"}).addTo(group);
     }
   },[incidents,vendors,patrols,sel,layers,viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -139,10 +173,7 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
   const pillLabel=isHqSwitcher?(pillTenant?pillTenant.name:hqDemoCode?(STATE_NAMES[hqDemoCode]||hqDemoCode):"All 48 States (HQ)"):String(view.label||"").replace(/ — HQ preview$/,"");
   return <section className="rounded-lg overflow-hidden border border-[#0F172A] shadow-sm w-full max-w-full overflow-x-hidden">
     <style>{`
-      .veloz-sos-pin{display:block;width:22px;height:22px;border-radius:9999px;background:#EF4444;border:3px solid #fff;box-shadow:0 0 0 0 rgba(239,68,68,.7);animation:velozPulse 1.6s infinite}
-      @keyframes velozPulse{70%{box-shadow:0 0 0 16px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
-      .veloz-vendor-pin{display:block;width:14px;height:14px;border-radius:9999px;background:#2563EB;border:2px solid #fff}
-      .veloz-patrol-pin{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:#F59E0B;color:#0F172A;font-size:10px;font-weight:800;border:1.5px solid #fff}
+      .veloz-sat-darken{filter:brightness(0.78) contrast(1.12)}
       .leaflet-container{background:#0B1220;font-family:inherit}
     `}</style>
     <div className="relative">
@@ -175,13 +206,18 @@ export function LiveOpsMap({incidents,vendors,patrols,profile,tenant,inspectTena
       </div>
       <div className="absolute top-3 right-3 z-[500] bg-[#0F172A]/95 text-white rounded-md px-3 py-2 text-xs space-y-1.5">
         <p className="font-bold text-[11px] tracking-wide text-slate-300">LAYERS</p>
+        <div className="flex flex-wrap gap-1 pb-0.5 max-w-[240px]" role="group" aria-label="Map base">
+          {([["satellite","Satellite + Interstates"],["dark","Tactical Dark Roads"],["daylight","Daylight Street Map"]] as const).map(([m,label])=>(
+            <button key={m} type="button" aria-pressed={baseMode===m} onClick={()=>setBaseMode(m)} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${baseMode===m?"bg-[#2563EB] text-white":"bg-white/10 text-slate-300 hover:bg-white/20"}`}>{label}</button>
+          ))}
+        </div>
         <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={layers.sos} onChange={e=>setLayers({...layers,sos:e.target.checked})}/><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#EF4444]"/> Active SOS ({sosPins.length})</label>
-        <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={layers.vendors} onChange={e=>setLayers({...layers,vendors:e.target.checked})}/><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#2563EB]"/> Approved Vendors ({vendorPins.length})</label>
+        <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={layers.vendors} onChange={e=>setLayers({...layers,vendors:e.target.checked})}/><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#10B981]"/> Approved Vendors ({vendorPins.length})</label>
         <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={layers.patrols} onChange={e=>setLayers({...layers,patrols:e.target.checked})}/><span className="inline-flex w-3.5 h-3.5 rounded-[3px] bg-amber-500 text-[#0F172A] text-[9px] font-extrabold items-center justify-center">P</span> Patrol Units ({patrolPins.length})</label>
         <p className="text-[10px] text-slate-400 pt-0.5">{profile?.role==="county_admin"&&!aidActive?"County scope only — neighbors appear during mutual aid.":"Click a red SOS pin for Incident Details."}</p>
       </div>
       <div className="absolute bottom-3 left-3 z-[500] bg-[#0F172A]/90 text-slate-300 rounded-md px-2.5 py-1.5 text-[11px] pointer-events-none">
-        Satellite © USGS · Place labels © Esri{patrolPins.length===0&&" · No patrol units are pinned yet — a unit pins automatically from its area label when added"}
+        {baseMode==="satellite"?"Imagery, interstates & labels © Esri":baseMode==="dark"?"Tactical Dark © OpenStreetMap contributors © CARTO":"Daylight © OpenStreetMap contributors © CARTO"}{patrolPins.length===0&&" · No patrol units are pinned yet — a unit pins automatically from its area label when added"}
       </div>
     </div>
   </section>;
