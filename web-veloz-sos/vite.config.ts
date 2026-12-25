@@ -30,8 +30,6 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
-      // Compatibility alias for legacy server imports; resolve to Node/Vercel, never Cloudflare.
-      "cloudflare:workers": path.resolve(import.meta.dirname, "./src/server/vercel-env.ts"),
     },
   },
   // Expose both VITE_* (Vite default) and EXPO_PUBLIC_* (Rork's cross-platform

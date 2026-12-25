@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-// @ts-ignore - provided by the Cloudflare Vite plugin in the worker
-import { env as cfEnv } from "cloudflare:workers";
+import { env as cfEnv } from "@/server/vercel-env";
 import { anonKey, json, publicUrl } from "@/server/db";
 function getEnv(name:string){ try{ const e:any=cfEnv||{}; if(e[name]) return e[name]; }catch{} return (process.env as any)?.[name]; }
 // Founder/Dev one-click sign-in for the seeded demo accounts.
