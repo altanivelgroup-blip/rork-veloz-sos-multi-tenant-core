@@ -28,6 +28,12 @@ leave the output directory automatic. Nitro builds the server routes as Vercel
 Functions and serves the client assets. Do not deploy only `dist/client`: the
 app also needs server rendering and API routes.
 
+The same code also serves https://veloz-sos-multi-tenant-core.rork.app/ as a Cloudflare Worker;
+`vite.config.ts` picks the Vercel build only when Vercel runs it.
+
+**Required on Vercel:** `SUPABASE_SERVICE_ROLE_KEY` (secret, Production and Preview). Without it guest SOS,
+dispatch and vendor registration fail there. Copy it from the project's environment variables in Rork.
+
 Configure environment variables separately for Production and Preview. Server
 code reads unprefixed secrets from `process.env`; only public browser settings
 may use `VITE_` or `EXPO_PUBLIC_` prefixes. Do not commit credentials.
