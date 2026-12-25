@@ -1,0 +1,28 @@
+import {describe,it,expect} from "vitest";
+import {makeRow,updateRow,namespace,tableAllowed} from "./sos-schema";
+import {ownerMatches,canRead,allowWrite,seesIncident,type Actor} from "./sos-policy";
+import {Query,finish,type Spec} from "../lib/sos-query";
+const actor=(role:string,tenant="t1",uid="u1"):Actor=>({uid,profile:{role,tenant_id:tenant},tenantIds:new Set([tenant]),aidTenantIds:new Set()});
+const none=async()=>null;
+const s=(table:string,op:Spec["op"]="insert"):Spec=>({table,op,fields:"*",filters:[]});
+const requestId="123e4567-e89b-42d3-a456-426614174000";
+describe("SOS Firebase migration rules",()=>{
+ it("keeps new data within the standalone namespace",()=>{expect(namespace).toEqual(["veloz_sos","core"]);expect(tableAllowed("users")).toBe(false);expect(tableAllowed("emergencyRequests")).toBe(false);});
+ it("requires exact configured founder UID",()=>{expect(ownerMatches("u1",undefined)).toBe(false);expect(ownerMatches("u1","u2")).toBe(false);expect(ownerMatches("u1","u1")).toBe(true);});
+ it("allows HQ but denies cross-tenant dispatcher access",async()=>{const i={tenant_id:"t2",driver_id:"u2"};expect(await canRead(actor("super_admin"),"incidents",i,none)).toBe(true);expect(await canRead(actor("dispatcher"),"incidents",i,none)).toBe(false);});
+ it("keeps drivers' incidents private even inside one tenant",()=>{expect(seesIncident(actor("driver"),{tenant_id:"t1",driver_id:"u2"})).toBe(false);expect(seesIncident(actor("driver"),{tenant_id:"t1",driver_id:"u1"})).toBe(true);});
+ it("denies self-assigned HQ and arbitrary profile writes",async()=>{expect(await allowWrite(actor("driver"),s("profiles"),{id:"u1",role:"super_admin"},null,none)).toBe(false);});
+ it("denies unauthenticated profile access and private invites",async()=>{expect(await canRead({uid:"u1",profile:null,tenantIds:new Set(),aidTenantIds:new Set()},"incidents",{driver_id:"u1"},none)).toBe(false);expect(await canRead(actor("dispatcher"),"invites",{tenant_id:"t1"},none)).toBe(false);});
+ it("permits driver SOS but not spoofing identity",async()=>{const p={client_id:requestId,tenant_id:"t1",driver_id:"u1",status:"sos_received"};expect(await allowWrite(actor("commercial_driver"),s("incidents"),p,null,none)).toBe(true);expect(await allowWrite(actor("commercial_driver"),s("incidents"),{...p,driver_id:"u2"},null,none)).toBe(false);});
+ it("denies driver status or fee modification",async()=>{const old={driver_id:"u1",status:"sos_received",tenant_id:"t1"};expect(await allowWrite(actor("driver"),s("incidents","update"),{status:"cleared"},old,none)).toBe(false);expect(await allowWrite(actor("driver"),s("incidents","update"),{dispatch_fee_amount:0},old,none)).toBe(false);expect(await allowWrite(actor("driver"),s("incidents","update"),{issue_type:"fuel_delivery"},old,none)).toBe(true);});
+ it("supports HQ state tenant creation but not public driver tenant creation",async()=>{const p={name:"Nevada",tenant_type:"state_master",status:"invited"};expect(await allowWrite(actor("super_admin"),s("tenants"),p,null,none)).toBe(true);expect(await allowWrite(actor("driver"),s("tenants"),p,null,none)).toBe(false);});
+ it("scopes county access to its configured tenant",async()=>{const a=actor("county_admin");expect(await canRead(a,"patrol_units",{tenant_id:"t1"},none)).toBe(true);expect(await canRead(a,"patrol_units",{tenant_id:"t2"},none)).toBe(false);});
+ it("does not expose vendor submissions to public operators",async()=>{expect(await canRead(actor("dispatcher"),"vendor_submissions",{},none)).toBe(false);});
+ it("keeps deterministic incident IDs for retry",()=>{expect(makeRow("incidents",{tenant_id:"t1",client_id:requestId}).id).toBe(makeRow("incidents",{tenant_id:"t1",client_id:requestId}).id);});
+ it("prevents backward status and records clearance",()=>{const r=makeRow("incidents",{tenant_id:"t1",status:"on_scene"});expect(()=>updateRow("incidents",r,{status:"sos_received"})).toThrow();expect(updateRow("incidents",r,{status:"cleared"}).cleared_at).toBeTruthy();});
+ it("accepts passenger and commercial service codes",()=>{for(const issue_type of ["flat_tire_change","commercial_tire","fuel_delivery"])expect(makeRow("incidents",{tenant_id:"t1",issue_type}).issue_type).toBe(issue_type);expect(()=>makeRow("incidents",{tenant_id:"t1",issue_type:"invalid"})).toThrow();});
+ it("checks GPS and positive amounts",()=>{expect(()=>makeRow("incidents",{tenant_id:"t1",lat:400})).toThrow();expect(()=>makeRow("estimates",{incident_id:"i",description:"part",amount:-1})).toThrow();});
+ it("generates unguessable invitation and dispatch tokens",()=>{const x=makeRow("invites",{email:"x@example.com",tenant_id:"t1",role:"driver"});expect(x.token).toMatch(/^[a-f0-9]{48}$/);expect(x.token).not.toBe(makeRow("invites",{email:"x@example.com",tenant_id:"t1",role:"driver"}).token);});
+ it("supports dashboard ordering, limits and count",()=>{const r=finish([{created_at:"2025"},{created_at:"2026"}],{...s("incidents","select"),order:{key:"created_at",ascending:false},limit:1,count:true});expect(r.data).toEqual([{created_at:"2026"}]);expect(r.count).toBe(2);});
+ it("preserves API query shape",async()=>{let seen:Spec|undefined;const q=new Query("incidents",async spec=>{seen=spec;return {data:null,error:null}});await q.select("*").eq("driver_id","u1").neq("status","cleared").limit(1).maybeSingle();expect(seen?.mode).toBe("maybeSingle");expect(seen?.filters).toHaveLength(2);});
+});

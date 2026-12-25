@@ -1,3 +1,6 @@
+import {actorOf} from "@/server/sos-store";
+import {seesIncident} from "@/server/sos-policy";
+import {sosFirestore} from "@/server/firebase-admin";
 import { createFileRoute } from "@tanstack/react-router";
 import { authedUser, json, serviceClient } from "@/server/db";
 import { runDispatch } from "@/server/dispatch";
@@ -6,6 +9,8 @@ export const Route = createFileRoute("/api/dispatch-run")({ server:{ handlers:{ 
   const b:any=await request.json().catch(()=>({})); const s=serviceClient();
   const {data:inc}=await s.from("incidents").select("*").eq("id",String(b.incidentId||"")).maybeSingle();
   if(!inc) return json({error:"Incident not found"},404);
+  const actor=await actorOf(sosFirestore(),user.id);if(!actor.profile||!seesIncident(actor,inc))return json({error:"Not allowed"},403);
+  if(inc.status!=="sos_received")return json({error:"Incident already dispatched"},409);
   const r:any=await runDispatch(s,inc,b.round);
   if(r.error) return json({error:r.error},r.status||400);
   return json(r);

@@ -7,8 +7,9 @@ export const Route = createFileRoute("/api/estimate-decide")({ server:{ handlers
   const {data:est}=await s.from("estimates").select("*,incidents(tenant_id)").eq("id",String(b.estimateId||"")).maybeSingle();
   if(!est) return json({error:"Estimate not found"},404);
   const tid=est.incidents?.tenant_id;
-  const allowed = prof.role==="super_admin" || prof.tenant_id===tid;
+  const allowed = prof.role==="super_admin" || (["dispatcher","county_admin","state_admin"].includes(prof.role)&&prof.tenant_id===tid);
   if(!allowed) return json({error:"Only the incident tenant's dispatcher can decide"},403);
+  if(est.approval_status!=="awaiting_dispatcher")return json({error:"Estimate already decided"},409);
   const status=b.approve?"approved":"declined";
   const notes=await s.from("estimates").update({approval_status:status,approved_by:user.id,approved_at:new Date().toISOString()}).eq("id",est.id).select("*").single();
   if(notes.error) return json({error:notes.error.message},500);

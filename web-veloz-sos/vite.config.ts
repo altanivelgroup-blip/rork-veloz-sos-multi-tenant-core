@@ -11,8 +11,6 @@ const onVercel = Boolean(process.env.VERCEL);
 
 // Browser-safe values (they ship in the page either way), used when the Vercel project does not set them.
 if (onVercel) {
-  process.env.VITE_SUPABASE_URL ||= "https://zgyvncdmzmzsgbyqdpzr.supabase.co";
-  process.env.VITE_SUPABASE_ANON_KEY ||= "sb_publishable_sc1hi3IJRCSHAzzGV5MMhA_fVIMVMjP";
   process.env.VITE_FIREBASE_API_KEY ||= "AIzaSyBtLMurMcgPjIns88gS54Dp1mzfco05Jfk";
   process.env.VITE_FIREBASE_APP_ID ||= "1:516870994246:web:87b4ac2753fa4f5707cd47";
 }
@@ -23,7 +21,7 @@ export default defineConfig({
     port: 8080,
   },
   // tanstackStart() must come before react().
-  plugins: [tanstackStart(), nitro(), react(), tailwindcss()],
+  plugins: [tanstackStart(), nitro({ traceDeps: ["firebase-admin", "@google-cloud/firestore", "@google-cloud/storage"] }), react(), tailwindcss()],
   environments: {
     ssr: { build: { minify: true, rolldownOptions: { output: { keepNames: true } } } },
   },

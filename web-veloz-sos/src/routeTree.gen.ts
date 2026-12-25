@@ -35,6 +35,8 @@ import { Route as ApiIntegrationsStatusRouteImport } from './routes/api/integrat
 import { Route as ApiRegisterCommercialRouteImport } from './routes/api/register-commercial'
 import { Route as ApiRegisterDriverRouteImport } from './routes/api/register-driver'
 import { Route as ApiSetupSuperRouteImport } from './routes/api/setup-super'
+import { Route as ApiSosDataRouteImport } from './routes/api/sos-data'
+import { Route as ApiSosSessionRouteImport } from './routes/api/sos-session'
 import { Route as ApiVendorApproveRouteImport } from './routes/api/vendor-approve'
 import { Route as ApiVendorPrefillRouteImport } from './routes/api/vendor-prefill'
 import { Route as ApiVendorRegisterRouteImport } from './routes/api/vendor-register'
@@ -176,6 +178,16 @@ const ApiSetupSuperRoute = ApiSetupSuperRouteImport.update({
   path: '/api/setup-super',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSosDataRoute = ApiSosDataRouteImport.update({
+  id: '/api/sos-data',
+  path: '/api/sos-data',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSosSessionRoute = ApiSosSessionRouteImport.update({
+  id: '/api/sos-session',
+  path: '/api/sos-session',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiVendorApproveRoute = ApiVendorApproveRouteImport.update({
   id: '/api/vendor-approve',
   path: '/api/vendor-approve',
@@ -255,6 +267,8 @@ export interface FileRoutesByFullPath {
   '/api/register-commercial': typeof ApiRegisterCommercialRoute
   '/api/register-driver': typeof ApiRegisterDriverRoute
   '/api/setup-super': typeof ApiSetupSuperRoute
+  '/api/sos-data': typeof ApiSosDataRoute
+  '/api/sos-session': typeof ApiSosSessionRoute
   '/api/vendor-approve': typeof ApiVendorApproveRoute
   '/api/vendor-prefill': typeof ApiVendorPrefillRoute
   '/api/vendor-register': typeof ApiVendorRegisterRoute
@@ -293,6 +307,8 @@ export interface FileRoutesByTo {
   '/api/register-commercial': typeof ApiRegisterCommercialRoute
   '/api/register-driver': typeof ApiRegisterDriverRoute
   '/api/setup-super': typeof ApiSetupSuperRoute
+  '/api/sos-data': typeof ApiSosDataRoute
+  '/api/sos-session': typeof ApiSosSessionRoute
   '/api/vendor-approve': typeof ApiVendorApproveRoute
   '/api/vendor-prefill': typeof ApiVendorPrefillRoute
   '/api/vendor-register': typeof ApiVendorRegisterRoute
@@ -332,6 +348,8 @@ export interface FileRoutesById {
   '/api/register-commercial': typeof ApiRegisterCommercialRoute
   '/api/register-driver': typeof ApiRegisterDriverRoute
   '/api/setup-super': typeof ApiSetupSuperRoute
+  '/api/sos-data': typeof ApiSosDataRoute
+  '/api/sos-session': typeof ApiSosSessionRoute
   '/api/vendor-approve': typeof ApiVendorApproveRoute
   '/api/vendor-prefill': typeof ApiVendorPrefillRoute
   '/api/vendor-register': typeof ApiVendorRegisterRoute
@@ -372,6 +390,8 @@ export interface FileRouteTypes {
     | '/api/register-commercial'
     | '/api/register-driver'
     | '/api/setup-super'
+    | '/api/sos-data'
+    | '/api/sos-session'
     | '/api/vendor-approve'
     | '/api/vendor-prefill'
     | '/api/vendor-register'
@@ -410,6 +430,8 @@ export interface FileRouteTypes {
     | '/api/register-commercial'
     | '/api/register-driver'
     | '/api/setup-super'
+    | '/api/sos-data'
+    | '/api/sos-session'
     | '/api/vendor-approve'
     | '/api/vendor-prefill'
     | '/api/vendor-register'
@@ -448,6 +470,8 @@ export interface FileRouteTypes {
     | '/api/register-commercial'
     | '/api/register-driver'
     | '/api/setup-super'
+    | '/api/sos-data'
+    | '/api/sos-session'
     | '/api/vendor-approve'
     | '/api/vendor-prefill'
     | '/api/vendor-register'
@@ -487,6 +511,8 @@ export interface RootRouteChildren {
   ApiRegisterCommercialRoute: typeof ApiRegisterCommercialRoute
   ApiRegisterDriverRoute: typeof ApiRegisterDriverRoute
   ApiSetupSuperRoute: typeof ApiSetupSuperRoute
+  ApiSosDataRoute: typeof ApiSosDataRoute
+  ApiSosSessionRoute: typeof ApiSosSessionRoute
   ApiVendorApproveRoute: typeof ApiVendorApproveRoute
   ApiVendorPrefillRoute: typeof ApiVendorPrefillRoute
   ApiVendorRegisterRoute: typeof ApiVendorRegisterRoute
@@ -683,6 +709,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSetupSuperRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/sos-data': {
+      id: '/api/sos-data'
+      path: '/api/sos-data'
+      fullPath: '/api/sos-data'
+      preLoaderRoute: typeof ApiSosDataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sos-session': {
+      id: '/api/sos-session'
+      path: '/api/sos-session'
+      fullPath: '/api/sos-session'
+      preLoaderRoute: typeof ApiSosSessionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/vendor-approve': {
       id: '/api/vendor-approve'
       path: '/api/vendor-approve'
@@ -783,6 +823,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiRegisterCommercialRoute: ApiRegisterCommercialRoute,
   ApiRegisterDriverRoute: ApiRegisterDriverRoute,
   ApiSetupSuperRoute: ApiSetupSuperRoute,
+  ApiSosDataRoute: ApiSosDataRoute,
+  ApiSosSessionRoute: ApiSosSessionRoute,
   ApiVendorApproveRoute: ApiVendorApproveRoute,
   ApiVendorPrefillRoute: ApiVendorPrefillRoute,
   ApiVendorRegisterRoute: ApiVendorRegisterRoute,

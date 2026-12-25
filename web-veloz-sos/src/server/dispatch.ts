@@ -4,6 +4,7 @@ function miles(a:any,bStatic:any,c:any,d:any){ const R=3958.8,rad=Math.PI/180; c
 // Closest-first vendor matching (approved within coverage first; imported <=100mi fallback).
 // Writes dispatches rows + VelozOS native messages for each offered vendor.
 export async function runDispatch(s:any, inc:any, roundIn?:number){
+  if(inc.status!=="sos_received")return {error:"Incident already dispatched",status:409};
   if(!inc.issue_type) return {error:"Pick what help the driver needs first, or alert the dispatcher.", status:400};
   if(inc.lat==null) return {error:"No GPS position — dispatcher alerted to call the driver.", status:400};
   const {data:tenant}=await s.from("tenants").select("*").eq("id",inc.tenant_id).maybeSingle();

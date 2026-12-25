@@ -30,12 +30,15 @@ export const Route = createFileRoute("/api/vendor-register")({ server:{ handlers
     if(vendor&&["approved","suspended"].includes(vendor.status)) return json({error:"This shop is already registered. Contact HQ."},409);
     if(vendor){ const {count}=await s.from("vendor_submissions").select("*",{count:"exact",head:true}).eq("vendor_id",vendor.id).eq("status","pending_review"); if((count||0)>0&&!get("private_token")) return json({error:"A submission is already pending for this shop."},409); }
   }
+  const privateToken=get("private_token");
+  let identityConfirmed=false;
+  if(privateToken){const {data:prev}=await s.from("vendor_submissions").select("*").eq("private_token",privateToken).maybeSingle();if(!prev||!vendor||prev.vendor_id!==vendor.id)return json({error:"Invalid private registration link"},403);identityConfirmed=true;}
   const stamp=Date.now();
   async function upload(f:any,prefix:string){ const path=`${prefix}-${stamp}-${f.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`; const buf=Buffer.from(await f.arrayBuffer()); const {error}=await s.storage.from("vendor-docs").upload(path,buf,{contentType:f.type,upsert:false}); if(error) throw new Error(error.message); return path; }
   let w9Path:string,coiPath:string; try{ w9Path=await upload(w9,"w9"); coiPath=await upload(coi,"coi"); }catch(e:any){ return json({error:e.message},500); }
   data.w9_path=w9Path; data.coi_path=coiPath;
   const vesn = vendor?.vesn_id || ("VESN-"+Math.random().toString(36).slice(2,6).toUpperCase());
-  const identityConfirmed = !!get("private_token"); // HQ links carry a private code; the server route marks ID-only as not confirmed
+
   if(!vendor){
     const {data:v,error}=await s.from("vendors").insert({vesn_id:vesn,company_name:data.company_name,phone:data.phone,city:data.city,state:data.state,zip:data.zip,status:"pending_review",vehicle_tier:data.vehicle_tier,lat:data.lat,lng:data.lng}).select("*").single();
     if(error) return json({error:error.message},500); vendor=v;

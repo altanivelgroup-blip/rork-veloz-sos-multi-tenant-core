@@ -1,10 +1,3 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { authedUser, json, serviceClient } from "@/server/db";
-export const Route = createFileRoute("/api/delete-account")({ server:{ handlers:{ POST: async({request})=>{
-  const user=await authedUser(request); if(!user) return json({error:"Sign in required"},401);
-  const s=serviceClient();
-  await s.from("profiles").delete().eq("id",user.id);
-  const {error}=await s.auth.admin.deleteUser(user.id);
-  if(error) return json({error:error.message},500);
-  return json({ok:true});
-}}}})
+import {createFileRoute} from "@tanstack/react-router";
+import {authedUser,json,profileOf,serviceClient} from "@/server/db";
+export const Route=createFileRoute("/api/delete-account")({server:{handlers:{POST:async({request})=>{try{const user=await authedUser(request);if(!user)return json({error:"Sign in required"},401);const p=await profileOf(user.id);if(p?.role==="super_admin"||user.id===process.env.VELOZ_SOS_OWNER_UID)return json({error:"Founder account cannot be removed here"},403);const {error}=await serviceClient().from("profiles").delete().eq("id",user.id);return error?json({error:error.message},500):json({ok:true});}catch(e:any){return json({error:e.message},400);}}}}});

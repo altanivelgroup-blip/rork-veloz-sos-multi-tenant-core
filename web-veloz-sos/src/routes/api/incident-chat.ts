@@ -6,7 +6,7 @@ async function canSee(s:any, profile:any, inc:any){
   if(profile.role==="super_admin") return true;
   if(inc.driver_id===profile.id) return true;
   if(profile.vendor_id&&inc.assigned_vendor_id===profile.vendor_id) return true;
-  if(profile.tenant_id&&profile.tenant_id===inc.tenant_id) return true;
+  if(["state_admin","county_admin","dispatcher"].includes(profile.role)&&profile.tenant_id&&profile.tenant_id===inc.tenant_id) return true;
   if(profile.role==="state_admin"&&profile.tenant_id){
     const {data:t}=await s.from("tenants").select("parent_tenant_id").eq("id",inc.tenant_id).maybeSingle();
     if(t?.parent_tenant_id===profile.tenant_id) return true;
@@ -30,7 +30,7 @@ export const Route = createFileRoute("/api/incident-chat")({ server:{ handlers:{
       if(!d||d.incident_id!==incidentId) return json({error:"Invalid dispatch link"},403);
       me=d.vendors?.company_name||"Vendor";
       const all=await fetchThread(s,incidentId);
-      messages=all.filter((m:any)=>m.kind==="chat"||m.kind==="system"||(m.kind==="dispatch_offer"&&m.dispatch_id===d.id)||(m.kind==="filled_notice"&&m.vendor_id===d.vendor_id));
+      messages=all.filter((m:any)=>(d.status==="accepted"&&(m.kind==="chat"||m.kind==="system"))||(m.kind==="dispatch_offer"&&m.dispatch_id===d.id)||(m.kind==="filled_notice"&&m.vendor_id===d.vendor_id));
       return json({messages,me,accepted:!!d.accepted_at});
     }
     const user=await authedUser(request); if(!user) return json({error:"Sign in required"},401);
@@ -50,7 +50,7 @@ export const Route = createFileRoute("/api/incident-chat")({ server:{ handlers:{
     if(b.token){
       const {data:d}=await s.from("dispatches").select("*,vendors(company_name)").eq("token",String(b.token)).maybeSingle();
       if(!d||d.incident_id!==incidentId) return json({error:"Invalid dispatch link"},403);
-      if(!d.accepted_at) return json({error:"Chat opens after you accept the job"},400);
+      if(d.status!=="accepted"||!d.accepted_at) return json({error:"Chat opens after you accept the job"},400);
       senderLabel=d.vendors?.company_name||"Vendor"; vendorId=d.vendor_id;
     } else {
       const user=await authedUser(request); if(!user) return json({error:"Sign in required"},401);

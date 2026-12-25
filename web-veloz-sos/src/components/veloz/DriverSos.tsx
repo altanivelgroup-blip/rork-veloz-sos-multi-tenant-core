@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase, type Profile } from "@/lib/supabase";
+import { sosData, type Profile } from "@/lib/sos-data";
 import { INCIDENT_FLOW, ISSUES, PASSENGER_SERVICES, STATUS_LABEL } from "@/lib/veloz-utils";
 import { Badge, Btn, Call911, Card, HeaderBar } from "./ui";
 import { IncidentChat } from "./IncidentChat";
@@ -23,21 +23,22 @@ export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:(
   const watchRef=useRef<number|null>(null); const timerRef=useRef<any>(null); const bestRef=useRef<Fix|null>(null);
   const [queuedCount,setQueuedCount]=useState(loadQ().length);
 
-  const fetchState=useCallback(async(incId:string)=>{
-    const {data}=await supabase.from("incidents").select("*").eq("id",incId).maybeSingle(); if(!data) return;
+  const fetchState=useCallback(async(incId:string,clientId?:string)=>{
+    if(isGuest){if(!clientId)return;try{const r=await fetch("/api/guest-sos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"status",clientId})});const j=await r.json();if(r.ok&&j.incident){setIncident(j.incident);setVendor(j.vendor);setPhase(j.incident.status==="sos_received"&&!j.incident.issue_type?"issue":"tracker");}}catch{}return;}
+    const {data}=await sosData.from("incidents").select("*").eq("id",incId).maybeSingle(); if(!data) return;
     setIncident(data);
-    if(data.assigned_vendor_id){ const {data:v}=await supabase.from("vendors").select("*").eq("id",data.assigned_vendor_id).maybeSingle(); setVendor(v); }
+    if(data.assigned_vendor_id){ const {data:v}=await sosData.from("vendors").select("*").eq("id",data.assigned_vendor_id).maybeSingle(); setVendor(v); }
     if(data.status==="sos_received"&&!data.issue_type) setPhase("issue"); else setPhase("tracker");
-  },[]);
+  },[isGuest]);
 
   useEffect(()=>{ (async()=>{
     if(isGuest){ if(loadQ().length) setPhase("queued"); return; }
-    const {data}=await supabase.from("incidents").select("*").eq("driver_id",profile.id).neq("status","cleared").order("created_at",{ascending:false}).limit(1).maybeSingle();
+    const {data}=await sosData.from("incidents").select("*").eq("driver_id",profile.id).neq("status","cleared").order("created_at",{ascending:false}).limit(1).maybeSingle();
     if(data){ setIncident(data); fetchState(data.id); }
     else if(loadQ().length) setPhase("queued");
   })(); },[profile.id,fetchState]);
 
-  useEffect(()=>{ const t=setInterval(()=>{ if(incident&&incident.status!=="cleared") fetchState(incident.id); },8000); return ()=>clearInterval(t); },[incident?.id,fetchState]);
+  useEffect(()=>{ const t=setInterval(()=>{ if(incident&&incident.status!=="cleared") fetchState(incident.id,incident.client_id); },8000); return ()=>clearInterval(t); },[incident?.id,fetchState]);
 
   const flushQueue=useCallback(async()=>{
     const q=loadQ(); if(!q.length) return;
@@ -47,7 +48,7 @@ export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:(
           if(r.ok&&j.incident){ saveQ(loadQ().filter(x=>x.client_id!==item.client_id)); setQueuedCount(loadQ().length); setIncident(j.incident); } }catch{}
         continue;
       }
-      const {data,error}=await supabase.from("incidents").upsert(item.payload,{onConflict:"client_id"}).select("*").single();
+      const {data,error}=await sosData.from("incidents").upsert(item.payload,{onConflict:"client_id"}).select("*").single();
       if(!error&&data){ saveQ(loadQ().filter(x=>x.client_id!==item.client_id)); setQueuedCount(loadQ().length); setIncident(data); }
     }
   },[]);
@@ -73,7 +74,7 @@ export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:(
         setMsg("Not sent yet — saved on this phone. Keep this page open; it will retry automatically."); return;
       }
     }
-    const {data,error}=await supabase.from("incidents").upsert(payload,{onConflict:"client_id"}).select("*").single();
+    const {data,error}=await sosData.from("incidents").upsert(payload,{onConflict:"client_id"}).select("*").single();
     if(error||!data){
       const q=loadQ(); if(!q.some(x=>x.client_id===client_id)){ q.push({client_id,payload,created_at:new Date().toISOString()}); saveQ(q); }
       setQueuedCount(loadQ().length); setIncident({client_id,...payload}); setPhase("queued");
@@ -113,9 +114,9 @@ export function DriverSos({profile,onSignOut,guest}:{profile:Profile;onSignOut:(
     if(isGuest&&incident?.client_id){
       const q=loadQ().map(x=>x.client_id===incident.client_id?{...x,payload:{...x.payload,...upd}}:x); saveQ(q); setIncident({...incident,...upd}); flushQueue(); setPhase("tracker"); return;
     }
-    if(incident?.id){ const {data}=await supabase.from("incidents").update(upd).eq("id",incident.id).select("*").single(); if(data) setIncident(data);
+    if(incident?.id){ const {data}=await sosData.from("incidents").update(upd).eq("id",incident.id).select("*").single(); if(data) setIncident(data);
       // kick automatic dispatch (texts only if Twilio connected; otherwise shown for manual calling)
-      fetch("/api/dispatch-run",{method:"POST",headers:{Authorization:`Bearer ${(await supabase.auth.getSession()).data.session?.access_token||""}`,"Content-Type":"application/json"},body:JSON.stringify({incidentId:incident.id})}).then(r=>r.json()).then(()=>fetchState(incident.id)).catch(()=>{});
+      fetch("/api/dispatch-run",{method:"POST",headers:{Authorization:`Bearer ${(await sosData.auth.getSession()).data.session?.access_token||""}`,"Content-Type":"application/json"},body:JSON.stringify({incidentId:incident.id})}).then(r=>r.json()).then(()=>fetchState(incident.id)).catch(()=>{});
     } else if(incident?.client_id){
       const q=loadQ().map(x=>x.client_id===incident.client_id?{...x,payload:{...x.payload,...upd}}:x); saveQ(q); setIncident({...incident,...upd}); flushQueue();
     }

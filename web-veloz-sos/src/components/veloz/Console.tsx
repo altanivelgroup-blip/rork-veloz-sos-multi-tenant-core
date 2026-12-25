@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IncidentChat } from "./IncidentChat";
 import { LiveOpsMap } from "./LiveOpsMap";
-import { supabase, type Profile, type Tenant } from "@/lib/supabase";
+import { sosData, type Profile, type Tenant } from "@/lib/sos-data";
 import { ISSUES, PASSENGER_SERVICES, VEHICLE_TIERS, tierLabel, vehicleTierOf, inferVehicleTier, INCIDENT_FLOW, STATUS_LABEL, haversineMiles, money, recovery, stateCostFor } from "@/lib/veloz-utils";
 import { Badge, Btn, Card, Empty, HeaderBar, inputCls, labelCls } from "./ui";
 
@@ -21,28 +21,29 @@ export function Console({profile,tenant,integrations,onSignOut}:{profile:Profile
   const [month,setMonth]=useState(()=>new Date().toISOString().slice(0,7));
   const readOnly=!!inspectId;
   const inspectTenant=tenants.find(t=>t.id===inspectId);
-  const token=async()=>(await supabase.auth.getSession()).data.session?.access_token;
+  const token=async()=>(await sosData.auth.getSession()).data.session?.access_token;
   const api=async(path:string,body:any)=>{ const r=await fetch(path,{method:"POST",headers:{Authorization:`Bearer ${await token()}`,"Content-Type":"application/json"},body:JSON.stringify(body)}); const j:any=await r.json(); if(!r.ok) throw new Error(j.error||"Failed"); return j; };
 
   const load=useCallback(async()=>{
     const [t,i,v,p,s,cp,ma,pr,ro]=await Promise.all([
-      supabase.from("tenants").select("*").order("created_at"),
-      supabase.from("incidents").select("*,tenants(name),vendors!incidents_assigned_vendor_id_fkey(company_name,phone)").order("created_at",{ascending:false}).limit(200),
-      supabase.from("vendors").select("*").order("company_name"),
-      supabase.from("patrol_units").select("*,tenants(name)").order("name"),
-      profile.role==="super_admin"?supabase.from("vendor_submissions").select("*").eq("status","pending_review").order("created_at",{ascending:false}):Promise.resolve({data:[]}),
-      supabase.from("county_payments").select("*").order("received_date",{ascending:false}),
-      supabase.from("mutual_aid_events").select("*").order("created_at",{ascending:false}),
-      supabase.from("profiles").select("*"),
-      supabase.from("rotation_entries").select("*,vendors(company_name)"),
+      sosData.from("tenants").select("*").order("created_at"),
+      sosData.from("incidents").select("*,tenants(name),vendors!incidents_assigned_vendor_id_fkey(company_name,phone)").order("created_at",{ascending:false}).limit(200),
+      sosData.from("vendors").select("*").order("company_name"),
+      sosData.from("patrol_units").select("*,tenants(name)").order("name"),
+      profile.role==="super_admin"?sosData.from("vendor_submissions").select("*").eq("status","pending_review").order("created_at",{ascending:false}):Promise.resolve({data:[]}),
+      sosData.from("county_payments").select("*").order("received_date",{ascending:false}),
+      sosData.from("mutual_aid_events").select("*").order("created_at",{ascending:false}),
+      sosData.from("profiles").select("*"),
+      sosData.from("rotation_entries").select("*,vendors(company_name)"),
     ]);
+    const failure=[t,i,v,p,s,cp,ma,pr,ro].find(x=>"error" in x&&x.error);if(failure&&"error" in failure&&failure.error)setMsg("SOS data could not load: "+failure.error.message);
     if(t.data) setTenants(t.data as Tenant[]); if(i.data) setIncidents(i.data); if(v.data) setVendors(v.data);
     if(p.data) setPatrols(p.data); if(s.data) setSubmissions(s.data); if(cp.data) setPayments(cp.data);
     if(ma.data) setAids(ma.data); if(pr.data) setProfiles(pr.data); if(ro.data) setRotations(ro.data);
     setLoading(false);
   },[profile.role]);
   useEffect(()=>{ load(); const t=setInterval(load,12000); return ()=>clearInterval(t); },[load]);
-  useEffect(()=>{ if(!sel) return; (async()=>{ const [l,e]=await Promise.all([supabase.from("incident_logs").select("*").eq("incident_id",sel.id).order("created_at"),supabase.from("estimates").select("*").eq("incident_id",sel.id).order("created_at")]); setLogs(l.data||[]); setEsts(e.data||[]); const fresh=incidents.find(x=>x.id===sel.id); if(fresh) setSel(fresh); })(); },[sel?.id,incidents.length]);
+  useEffect(()=>{ if(!sel) return; (async()=>{ const [l,e]=await Promise.all([sosData.from("incident_logs").select("*").eq("incident_id",sel.id).order("created_at"),sosData.from("estimates").select("*").eq("incident_id",sel.id).order("created_at")]); setLogs(l.data||[]); setEsts(e.data||[]); const fresh=incidents.find(x=>x.id===sel.id); if(fresh) setSel(fresh); })(); },[sel?.id,incidents.length]);
 
   const scopeIncidents = inspectId?incidents.filter(i=>i.tenant_id===inspectId):incidents;
   const open=scopeIncidents.filter(i=>i.status!=="cleared");
@@ -53,7 +54,7 @@ export function Console({profile,tenant,integrations,onSignOut}:{profile:Profile
   const received=payments.filter(p=>String(p.for_month).startsWith(month)&&(p.state_tenant_id===(stateTenant?.id||tenant?.id)||profile.role==="super_admin")).reduce((a,p)=>a+Number(p.amount),0);
   const rec=recovery(received,cost);
 
-  async function advance(inc:any,status:string){ if(readOnly) return setMsg("Read-only inspection — changes are disabled."); const {error}=await supabase.from("incidents").update({status}).eq("id",inc.id); if(error) setMsg(error.message); else { setMsg(`Incident moved to ${STATUS_LABEL[status]}`); load(); } }
+  async function advance(inc:any,status:string){ if(readOnly) return setMsg("Read-only inspection — changes are disabled."); const {error}=await sosData.from("incidents").update({status}).eq("id",inc.id); if(error) setMsg(error.message); else { setMsg(`Incident moved to ${STATUS_LABEL[status]}`); load(); } }
   async function runDispatch(inc:any){ if(readOnly) return setMsg("Read-only inspection."); try{ const j=await api("/api/dispatch-run",{incidentId:inc.id}); setMsg(j.note||`${j.note?"":""}Offered to ${j.matches?.length||0} vendor(s) via VelozOS messaging.${j.texting?"":" SMS is not connected — approved vendors get the in-app offer; imported vendors may need a call."}`); load(); }catch(e:any){ setMsg(e.message);} }
   async function decideEst(e:any,approve:boolean){ try{ await api("/api/estimate-decide",{estimateId:e.id,approve}); setMsg(approve?"Estimate approved.":"Estimate declined."); load(); }catch(err:any){ setMsg(err.message);} }
 
@@ -119,7 +120,7 @@ function CommandView(p:any){
         {p.ests?.length>0&&<div><h3 className="font-bold text-sm">Estimates</h3>{p.ests.map((e:any)=><div key={e.id} className="flex justify-between text-sm border-b py-1.5"><span>{e.description} — {money(e.amount)}</span>{e.approval_status==="awaiting_dispatcher"?<span className="flex gap-1">{!p.readOnly&&<><Btn onClick={()=>p.decideEst(e,true)}>Approve</Btn><Btn color="ghost" onClick={()=>p.decideEst(e,false)}>Decline</Btn></>}<Badge tone="amber">awaiting</Badge></span>:<Badge tone={e.approval_status==="approved"?"green":"slate"}>{e.approval_status}</Badge>}</div>)}</div>}
         {!p.readOnly&&p.sel.status!=="cleared"&&<div className="border-t pt-3"><p className={labelCls}>Record vendor payment (carrier → vendor, outside VelozOS)</p>
           <div className="grid grid-cols-3 gap-2"><select className={inputCls} value={pay.method} onChange={e=>setPay({...pay,method:e.target.value})}><option>EFS</option><option>Comchek</option><option>ACH</option><option>Card</option><option>Cash</option></select><input className={inputCls} placeholder="Amount" value={pay.amount} onChange={e=>setPay({...pay,amount:e.target.value})}/><input className={inputCls} placeholder="Reference" value={pay.reference} onChange={e=>setPay({...pay,reference:e.target.value})}/></div>
-          <Btn color="ghost" className="mt-2" onClick={async()=>{ const {error}=await supabase.from("vendor_payments").insert({incident_id:p.sel.id,vendor_id:p.sel.assigned_vendor_id,method:pay.method,amount:Number(pay.amount||0),reference:pay.reference}); p.setMsg(error?error.message:"Payment recorded as “Recorded by the carrier” (not verified)."); p.reload(); }}>Record payment</Btn></div>}
+          <Btn color="ghost" className="mt-2" onClick={async()=>{ const {error}=await sosData.from("vendor_payments").insert({incident_id:p.sel.id,vendor_id:p.sel.assigned_vendor_id,method:pay.method,amount:Number(pay.amount||0),reference:pay.reference}); p.setMsg(error?error.message:"Payment recorded as “Recorded by the carrier” (not verified)."); p.reload(); }}>Record payment</Btn></div>}
         <div><h3 className="font-bold text-sm mb-1">VelozOS Messages</h3><IncidentChat incidentId={p.sel.id}/></div>
         <div><h3 className="font-bold text-sm mb-1">Incident log</h3><ul className="text-xs text-slate-500 space-y-1 max-h-48 overflow-auto">{(p.logs||[]).map((l:any)=><li key={l.id}><b>{new Date(l.created_at).toLocaleTimeString()}</b> {l.actor}: {l.message}</li>)}</ul></div>
       </Card>:<Card className="p-5"><Empty>Select an incident to see details, dispatch, approvals and its log.</Empty></Card>}
@@ -134,8 +135,8 @@ function PatrolForm({tenants,profile,reload,setMsg}:any){
   return <form className="flex gap-2 mt-3 flex-wrap" onSubmit={async(e)=>{e.preventDefault();
     const t:any=myTenants.find((x:any)=>x.id===(tid||profile.tenant_id))||{};
     let lat:any=null,lng:any=null,geoNote="";
-    if(area.trim()){ try{ const tok=(await supabase.auth.getSession()).data.session?.access_token||""; const r=await fetch("/api/geocode",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${tok}`},body:JSON.stringify({q:`${area.trim()}${t.state_code?`, ${t.state_code}`:""}`})}); const g:any=await r.json().catch(()=>({})); if(g?.ok){lat=g.lat;lng=g.lng;geoNote=` Pinned on the map at ${g.display_name}.`;} else geoNote=" Its area label could not be located, so it has no map pin yet."; }catch{ geoNote=" Its area label could not be located, so it has no map pin yet."; } }
-    const {error}=await supabase.from("patrol_units").insert({tenant_id:tid||profile.tenant_id,name,area_label:area,status:"on_duty_available",lat,lng}); setMsg(error?error.message:`Patrol unit ${name} added.${geoNote}`); if(!error){setName("");setArea("");reload();}}}>
+    if(area.trim()){ try{ const tok=(await sosData.auth.getSession()).data.session?.access_token||""; const r=await fetch("/api/geocode",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${tok}`},body:JSON.stringify({q:`${area.trim()}${t.state_code?`, ${t.state_code}`:""}`})}); const g:any=await r.json().catch(()=>({})); if(g?.ok){lat=g.lat;lng=g.lng;geoNote=` Pinned on the map at ${g.display_name}.`;} else geoNote=" Its area label could not be located, so it has no map pin yet."; }catch{ geoNote=" Its area label could not be located, so it has no map pin yet."; } }
+    const {error}=await sosData.from("patrol_units").insert({tenant_id:tid||profile.tenant_id,name,area_label:area,status:"on_duty_available",lat,lng}); setMsg(error?error.message:`Patrol unit ${name} added.${geoNote}`); if(!error){setName("");setArea("");reload();}}}>
     <input className={`${inputCls} flex-1 min-w-[120px]`} placeholder="Unit name e.g. Unit 12" value={name} required onChange={e=>setName(e.target.value)}/>
     <input className={`${inputCls} flex-1 min-w-[120px]`} placeholder="Area label e.g. I-15 Las Vegas" value={area} onChange={e=>setArea(e.target.value)}/>
     {profile.role==="super_admin"&&<select className={inputCls} value={tid} onChange={e=>setTid(e.target.value)}>{myTenants.map((t:any)=><option key={t.id} value={t.id}>{t.name}</option>)}</select>}
@@ -172,14 +173,14 @@ function VendorsView({vendors,submissions,profile,reload,setMsg,rotations,tenant
         out.push({company_name:name,phone:ci.phone>=0?(r[ci.phone]||"").trim():"",city:ci.city>=0?(r[ci.city]||"").trim():"",state:ci.state>=0?(r[ci.state]||"").trim():"",zip:ci.zip>=0?(r[ci.zip]||"").trim():"",service_types:svcs,vehicle_tier:tier,coverage_radius_miles:ci.radius>=0?Number(r[ci.radius]||50):50,lat:ci.lat>=0&&r[ci.lat]?Number(r[ci.lat]):null,lng:ci.lng>=0&&r[ci.lng]?Number(r[ci.lng]):null,status:"imported"});
       }
       let added=0; const errs:string[]=[];
-      for(let i=0;i<out.length;i+=100){ const {error,count}=await supabase.from("vendors").insert(out.slice(i,i+100),{count:"exact"}); if(error) errs.push(error.message); else added+=(count??out.slice(i,i+100).length); }
+      for(let i=0;i<out.length;i+=100){ const {error,count}=await sosData.from("vendors").insert(out.slice(i,i+100),{count:"exact"}); if(error) errs.push(error.message); else added+=(count??out.slice(i,i+100).length); }
       // heavy-duty/diesel rows without an explicit tier were inferred commercial above; say so plainly
       setCsvMsg(`Imported ${added} vendor(s) as imported (dispatch fallback only, <=100 mi). ${skipped} row(s) skipped without a company name.${errs.length?" Errors: "+errs.join("; "):""} Tier comes from vehicle_tier when present, otherwise inferred from services (heavy-duty/diesel = commercial).`);
       reload();
     }catch(e:any){ setCsvMsg("Import failed: "+e.message); }
   }
-  async function approve(sub:any,confirmed:boolean){ const r=await fetch("/api/vendor-approve",{method:"POST",headers:{Authorization:`Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,"Content-Type":"application/json"},body:JSON.stringify({submissionId:sub.id,action:"approve",identityConfirmed:confirmed||sub.identity_confirmed,note:identityNote[sub.id]||""})}); const j:any=await r.json(); setMsg(r.ok?"Vendor approved — rates locked.":j.error); if(r.ok) reload(); }
-  async function askChanges(sub:any){ const r=await fetch("/api/vendor-approve",{method:"POST",headers:{Authorization:`Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,"Content-Type":"application/json"},body:JSON.stringify({submissionId:sub.id,action:"changes",note:identityNote[sub.id]||"Please update your submission."})}); const j:any=await r.json(); setMsg(r.ok?"Changes requested. Reopen link uses the submission's private code (see below).":j.error); if(r.ok) reload(); }
+  async function approve(sub:any,confirmed:boolean){ const r=await fetch("/api/vendor-approve",{method:"POST",headers:{Authorization:`Bearer ${(await sosData.auth.getSession()).data.session?.access_token}`,"Content-Type":"application/json"},body:JSON.stringify({submissionId:sub.id,action:"approve",identityConfirmed:confirmed||sub.identity_confirmed,note:identityNote[sub.id]||""})}); const j:any=await r.json(); setMsg(r.ok?"Vendor approved — rates locked.":j.error); if(r.ok) reload(); }
+  async function askChanges(sub:any){ const r=await fetch("/api/vendor-approve",{method:"POST",headers:{Authorization:`Bearer ${(await sosData.auth.getSession()).data.session?.access_token}`,"Content-Type":"application/json"},body:JSON.stringify({submissionId:sub.id,action:"changes",note:identityNote[sub.id]||"Please update your submission."})}); const j:any=await r.json(); setMsg(r.ok?"Changes requested. Reopen link uses the submission's private code (see below).":j.error); if(r.ok) reload(); }
   return <div className="space-y-5">
     {profile.role==="super_admin"&&<Card className="p-5"><h2 className="font-extrabold text-[#0F172A]">Vendor review queue ({submissions.length} pending)</h2>
       {submissions.length===0&&<p className="text-sm text-slate-500 mt-2">Nothing pending. New registrations from the public link appear here.</p>}
@@ -206,7 +207,7 @@ function VendorsView({vendors,submissions,profile,reload,setMsg,rotations,tenant
     </Card>
     <Card className="p-5"><h3 className="font-extrabold text-[#0F172A]">Add imported vendor (dispatcher entry)</h3>
       <p className="text-xs text-slate-500">Imported vendors are used only when no approved partner matches within 100 miles, and are texted only with recorded consent.</p>
-      <form className="grid md:grid-cols-3 gap-2 mt-3" onSubmit={async(e)=>{e.preventDefault(); const {error}=await supabase.from("vendors").insert({company_name:newV.company_name,phone:newV.phone,city:newV.city,state:newV.state,service_types:[newV.service],vehicle_tier:newV.vehicle_tier,lat:newV.lat?Number(newV.lat):null,lng:newV.lng?Number(newV.lng):null,coverage_radius_miles:Number(newV.radius),status:"imported"}); setMsg(error?error.message:"Imported vendor added."); if(!error) reload();}}>
+      <form className="grid md:grid-cols-3 gap-2 mt-3" onSubmit={async(e)=>{e.preventDefault(); const {error}=await sosData.from("vendors").insert({company_name:newV.company_name,phone:newV.phone,city:newV.city,state:newV.state,service_types:[newV.service],vehicle_tier:newV.vehicle_tier,lat:newV.lat?Number(newV.lat):null,lng:newV.lng?Number(newV.lng):null,coverage_radius_miles:Number(newV.radius),status:"imported"}); setMsg(error?error.message:"Imported vendor added."); if(!error) reload();}}>
         <input className={inputCls} required placeholder="Company" value={newV.company_name} onChange={e=>setNewV({...newV,company_name:e.target.value})}/>
         <input className={inputCls} placeholder="Phone" value={newV.phone} onChange={e=>setNewV({...newV,phone:e.target.value})}/>
         <input className={inputCls} placeholder="City" value={newV.city} onChange={e=>setNewV({...newV,city:e.target.value})}/>
@@ -235,7 +236,7 @@ function TenantsView({tenants,profiles,profile,tenant,reload,api,setMsg,setTab,p
     <div className="grid md:grid-cols-2 gap-5">
       <Card className="p-5"><h2 className="font-extrabold text-[#0F172A]">Tenants you can see</h2>
         <ul className="mt-3 space-y-2 text-sm">{tenants.map((t:any)=><li key={t.id} className="flex justify-between border-b pb-2"><span><b>{t.name}</b> <span className="text-slate-400">({t.label||t.tenant_type})</span></span><Badge tone={t.status==="active"?"green":"amber"}>{t.status}</Badge></li>)}</ul>
-        {profile.role==="super_admin"&&<form className="mt-4 space-y-2 border-t pt-3" onSubmit={async(e)=>{e.preventDefault(); const {error}=await supabase.from("tenants").insert({name:newTenant.name,tenant_type:newTenant.type,state_code:newTenant.state_code,status:"invited"}); setMsg(error?error.message:"Tenant created — invite its first admin below."); if(!error) reload();}}>
+        {profile.role==="super_admin"&&<form className="mt-4 space-y-2 border-t pt-3" onSubmit={async(e)=>{e.preventDefault(); const {error}=await sosData.from("tenants").insert({name:newTenant.name,tenant_type:newTenant.type,state_code:newTenant.state_code,status:"invited"}); setMsg(error?error.message:"Tenant created — invite its first admin below."); if(!error) reload();}}>
           <p className={labelCls}>New state / commercial tenant (HQ)</p>
           <input className={inputCls} required placeholder="Name" value={newTenant.name} onChange={e=>setNewTenant({...newTenant,name:e.target.value})}/>
           <input className={inputCls} placeholder="State code (e.g. TX)" maxLength={2} value={newTenant.state_code} onChange={e=>setNewTenant({...newTenant,state_code:e.target.value.toUpperCase()})}/>
@@ -262,7 +263,7 @@ function BillingView({profile,tenant,tenants,incidents,counties,integrations,rel
   const [f,setF]=useState<any>(null); const t=f||tenant;
   useEffect(()=>{ if(tenant) setF({...tenant}); },[tenant?.id]);
   if(!t) return <Empty>Your billing contract appears here once HQ sets up your tenant.</Empty>;
-  async function save(){ if(readOnly) return setMsg("Read-only."); const upd:any={billing_type:f.billing_type,flat_monthly:f.flat_monthly?Number(f.flat_monthly):null,base_monthly:f.base_monthly?Number(f.base_monthly):null,setup_fee:Number(f.setup_fee||0),payment_terms_days:Number(f.payment_terms_days||30),po_number:f.po_number||null}; if(profile.role==="super_admin") upd.per_county_fee_veloz=f.per_county_fee_veloz?Number(f.per_county_fee_veloz):null; const {error}=await supabase.from("tenants").update(upd).eq("id",t.id); setMsg(error?error.message:"Contract saved. Changes apply from the next invoice, with no part-month charge."); reload(); }
+  async function save(){ if(readOnly) return setMsg("Read-only."); const upd:any={billing_type:f.billing_type,flat_monthly:f.flat_monthly?Number(f.flat_monthly):null,base_monthly:f.base_monthly?Number(f.base_monthly):null,setup_fee:Number(f.setup_fee||0),payment_terms_days:Number(f.payment_terms_days||30),po_number:f.po_number||null}; if(profile.role==="super_admin") upd.per_county_fee_veloz=f.per_county_fee_veloz?Number(f.per_county_fee_veloz):null; const {error}=await sosData.from("tenants").update(upd).eq("id",t.id); setMsg(error?error.message:"Contract saved. Changes apply from the next invoice, with no part-month charge."); reload(); }
   const activeCounties=counties.filter((c:any)=>c.status==="active").length;
   const fees=incidents.filter((i:any)=>i.tenant_id===t.id);
   return <div className="grid md:grid-cols-2 gap-5">
@@ -302,11 +303,11 @@ function RecoveryView(p:any){
   async function recordPayment(){ try{ await p.api("/api/create-county",{}).catch(()=>{}); }catch{} 
     const county=tenants_find(p.counties,payForm.county); if(!county) return p.setMsg("Choose a county first.");
     const stateId=p.stateTenant?.id; if(!stateId) return p.setMsg("State tenant required.");
-    const {error}=await supabase.from("county_payments").insert({county_tenant_id:county.id,state_tenant_id:stateId,for_month:`${p.month}-01`,amount:Number(payForm.amount||0),reference:payForm.reference||null});
+    const {error}=await sosData.from("county_payments").insert({county_tenant_id:county.id,state_tenant_id:stateId,for_month:`${p.month}-01`,amount:Number(payForm.amount||0),reference:payForm.reference||null});
     p.setMsg(error?error.message:"Payment recorded — labelled “Recorded by the state”. VelozOS does not collect or verify it."); if(!error) p.reload(); }
   function tenants_find(list:any[],id:string){ return list.find((c:any)=>c.id===id); }
   async function createCounty(){ try{ const j=await p.api("/api/create-county",{...countyForm,monthly_sub_rate:Number(countyForm.monthly_sub_rate||0),corridor_bounds:{minLat:Number(countyForm.minLat),minLng:Number(countyForm.minLng),maxLat:Number(countyForm.maxLat),maxLng:Number(countyForm.maxLng)},stateTenantId:p.stateTenant?.id}); setInviteLink(`${location.origin}${j.invitePath}`); p.setMsg("County created as Invited. It becomes active (and billable from the next invoice) when its admin accepts. No email sender is connected, so copy and send the link yourself."); p.reload(); }catch(e:any){ p.setMsg(e.message);} }
-  async function createAid(){ if(aidForm.counties.length<2) return p.setMsg("Choose at least two counties."); if(!aidForm.reason.trim()) return p.setMsg("A reason is required."); const ends=new Date(Date.now()+Number(aidForm.hours)*3600e3).toISOString(); const {error}=await supabase.from("mutual_aid_events").insert({state_tenant_id:p.stateTenant.id,county_tenant_ids:aidForm.counties,reason:aidForm.reason,ends_at:ends,created_by:null}); p.setMsg(error?error.message:`Mutual aid on until ${new Date(ends).toLocaleString()}.`); if(!error){ setAidOpen(false); p.reload(); } }
+  async function createAid(){ if(aidForm.counties.length<2) return p.setMsg("Choose at least two counties."); if(!aidForm.reason.trim()) return p.setMsg("A reason is required."); const ends=new Date(Date.now()+Number(aidForm.hours)*3600e3).toISOString(); const {error}=await sosData.from("mutual_aid_events").insert({state_tenant_id:p.stateTenant.id,county_tenant_ids:aidForm.counties,reason:aidForm.reason,ends_at:ends,created_by:null}); p.setMsg(error?error.message:`Mutual aid on until ${new Date(ends).toLocaleString()}.`); if(!error){ setAidOpen(false); p.reload(); } }
   const costIncrease = p.stateTenant?.billing_type==="base_plus_county" ? `VelozOS contract increases by ${money(p.stateTenant.per_county_fee_veloz||0)}/month from the next invoice once active.` : "No increase — flat statewide pricing.";
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end gap-3"><div className="flex-1 min-w-[240px]"><h1 className="text-3xl font-extrabold text-[#0F172A]">{p.stateTenant?.name||"State"} county recovery</h1></div>
@@ -326,7 +327,7 @@ function RecoveryView(p:any){
       </div>
       <p className="text-xs text-slate-500 mt-2">Participants share on-duty patrol units only — not incidents, drivers, vendors or billing. Ends automatically; this never replaces 911 or legal agreements. Corridor areas are working areas, not legal boundaries.</p>
       <Btn color="amber" className="mt-3" onClick={createAid}>Confirm mutual aid</Btn></Card>}
-    {p.aids.filter((a:any)=>a.active&&new Date(a.ends_at)>new Date()).map((a:any)=><p key={a.id} className="bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 text-sm flex justify-between"><span><b>Mutual aid active</b> until {new Date(a.ends_at).toLocaleString()} — {a.reason} ({(a.county_tenant_ids||[]).length} counties)</span><button className="underline" onClick={async()=>{await supabase.from("mutual_aid_events").update({active:false}).eq("id",a.id); p.reload();}}>End now</button></p>)}
+    {p.aids.filter((a:any)=>a.active&&new Date(a.ends_at)>new Date()).map((a:any)=><p key={a.id} className="bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 text-sm flex justify-between"><span><b>Mutual aid active</b> until {new Date(a.ends_at).toLocaleString()} — {a.reason} ({(a.county_tenant_ids||[]).length} counties)</span><button className="underline" onClick={async()=>{await sosData.from("mutual_aid_events").update({active:false}).eq("id",a.id); p.reload();}}>End now</button></p>)}
     <Card className="p-0 overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-3">County</th><th>Active patrols</th><th>Cleared, 30 days</th><th>Monthly rate (state → county)</th><th>Mutual aid</th><th>Command Center</th></tr></thead>
       <tbody>{p.counties.map((c:any)=>{ const got=monthPayments.filter((x:any)=>x.county_tenant_id===c.id).reduce((acc:any,x:any)=>acc+Number(x.amount),0); const aid=p.aids.find((a:any)=>a.active&&new Date(a.ends_at)>new Date()&&(a.county_tenant_ids||[]).includes(c.id));
         return <tr key={c.id} className="border-t"><td className="p-3 font-semibold">{c.name} <span className={`text-xs ${c.status==="active"?"text-green-700":"text-amber-700"}`}>({c.status})</span><br/><span className="text-xs font-normal text-slate-400">VelozOS fee {money(p.stateTenant?.per_county_fee_veloz||0)}/mo · overflow {c.vesn_overflow_enabled?"on":"off"}</span></td>

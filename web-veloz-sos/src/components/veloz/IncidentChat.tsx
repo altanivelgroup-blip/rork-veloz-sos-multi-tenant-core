@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { sosData } from "@/lib/sos-data";
 import { Btn, inputCls } from "./ui";
 
 // Live VelozOS incident thread: driver, assigned vendor, dispatcher and Command Center.
@@ -7,7 +7,7 @@ export function IncidentChat({incidentId,token}:{incidentId:string;token?:string
   const [messages,setMessages]=useState<any[]>([]); const [me,setMe]=useState(""); const [draft,setDraft]=useState(""); const [err,setErr]=useState(""); const [accepted,setAccepted]=useState(true);
   const load=useCallback(async()=>{
     try{
-      const tk=(await supabase.auth.getSession()).data.session?.access_token||"";
+      const tk=(await sosData.auth.getSession()).data.session?.access_token||"";
       const q=new URLSearchParams({incidentId}); if(token) q.set("token",token);
       const r=await fetch(`/api/incident-chat?${q.toString()}`,{headers:tk?{Authorization:`Bearer ${tk}`}:{}});
       const j:any=await r.json(); if(!r.ok) throw new Error(j.error||"Chat unavailable");
@@ -18,7 +18,7 @@ export function IncidentChat({incidentId,token}:{incidentId:string;token?:string
   async function send(){
     const body=draft.trim(); if(!body) return; setDraft(""); setErr("");
     try{
-      const tk=(await supabase.auth.getSession()).data.session?.access_token||"";
+      const tk=(await sosData.auth.getSession()).data.session?.access_token||"";
       const r=await fetch("/api/incident-chat",{method:"POST",headers:{"Content-Type":"application/json",...(tk?{Authorization:`Bearer ${tk}`}:{})},body:JSON.stringify({incidentId,token,body})});
       const j:any=await r.json(); if(!r.ok) throw new Error(j.error||"Could not send");
       setMessages(m=>[...m,j.message]);

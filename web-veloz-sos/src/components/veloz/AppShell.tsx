@@ -1,19 +1,10 @@
-import { useEffect, useState } from "react";
-import { signInWithEmailAndPassword, signOut as fbSignOut } from "firebase/auth";
+import { useEffect, useState, useRef } from "react";
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, signOut as fbSignOut, type User } from "firebase/auth";
 import { firebaseServices } from "@/lib/firebase";
-import { supabase, type Profile, type Tenant } from "@/lib/supabase";
+import { sosApi, type Profile, type Tenant } from "@/lib/sos-data";
 import { Console } from "./Console";
 import { DriverSos } from "./DriverSos";
 import { Badge, Btn, inputCls, labelCls, LogoFull } from "./ui";
-
-// Consoles and driver SOS read Supabase, so Supabase decides who is signed in. The same email and password is
-// also tried on the veloz-os Firebase project so /live-map and /emergency see that account when it exists there.
-async function mirrorFirebaseSignIn(email:string,password:string){
-  try{ await signInWithEmailAndPassword(firebaseServices().auth,email,password); }catch{ /* no matching veloz-os account */ }
-}
-async function mirrorFirebaseSignOut(){
-  try{ const {auth}=firebaseServices(); if(auth.currentUser&&!auth.currentUser.isAnonymous) await fbSignOut(auth); }catch{ /* Firebase not configured */ }
-}
 
 export function AppShell({mode}:{mode:"console"|"driver"}){
   const [user,setUser]=useState<any>(null); const [profile,setProfile]=useState<Profile|null>(null); const [tenant,setTenant]=useState<Tenant|null>(null);
@@ -22,43 +13,32 @@ export function AppShell({mode}:{mode:"console"|"driver"}){
   const [err,setErr]=useState(""); const [busy,setBusy]=useState(false);
   const params=new URLSearchParams(typeof location!=="undefined"?location.search:""); const inviteToken=params.get("invite")||""; const guestParam=params.get("guest")==="1";
   useEffect(()=>{ if(inviteToken) setKind("invite"); },[inviteToken]);
-  async function refresh(u:any){
-    setUser(u||null);
-    if(!u){ setProfile(null); setTenant(null); setLoading(false); return; }
-    const {data:p}=await supabase.from("profiles").select("*").eq("id",u.id).maybeSingle(); setProfile(p||null);
-    if(p?.tenant_id){ const {data:t}=await supabase.from("tenants").select("*").eq("id",p.tenant_id).maybeSingle(); setTenant(t||null); } else setTenant(null);
-    setLoading(false);
-  }
-  useEffect(()=>{ supabase.auth.getSession().then(({data})=>refresh(data.session?.user)); const {data:sub}=supabase.auth.onAuthStateChange((_e,s)=>refresh(s?.user)); fetch("/api/integrations-status").then(r=>r.json()).then((v:any)=>setInteg(v)).catch(()=>{}); return ()=>sub.subscription.unsubscribe(); },[]);
-  async function api(path:string,body:any){ const tk=(await supabase.auth.getSession()).data.session?.access_token; const r=await fetch(path,{method:"POST",headers:{Authorization:`Bearer ${tk}`,"Content-Type":"application/json"},body:JSON.stringify(body)}); const j:any=await r.json(); if(!r.ok) throw new Error(j.error||"Failed"); return j; }
-  async function submit(e:any){ e.preventDefault(); setErr(""); setBusy(true);
+  const generation=useRef(0);
+  async function refresh(u:User|null){
+    const current=++generation.current;
+    setUser(u&&!u.isAnonymous?u:null);setProfile(null);setTenant(null);
     try{
-      if(kind==="signin"){ const {error}=await supabase.auth.signInWithPassword({email:form.email,password:form.password}); if(error) throw error; void mirrorFirebaseSignIn(form.email,form.password); }
-      else { const {data,error}=await supabase.auth.signUp({email:form.email,password:form.password}); if(error) throw error; let uid=data.user?.id;
-        if(!data.session){ const si=await supabase.auth.signInWithPassword({email:form.email,password:form.password}); if(si.error) throw new Error("Account created — sign in with your password to continue. (Email confirmation sender is not connected yet.)"); uid=si.data.user?.id; }
-        if(!uid) throw new Error("Sign-up returned no user");
-        if(kind==="commercial"){ await api("/api/register-commercial",{companyName:form.company,displayName:form.name}); }
-        if(kind==="commercial_driver"||kind==="consumer_driver"){ await api("/api/register-driver",{role:kind,fullName:form.name,phone:form.phone,truckClass:form.truckClass,vehicleType:form.vehicleType,hasTrailerDefault:form.hasTrailer}); }
-        if(kind==="invite"){ await api("/api/accept-invite",{token:inviteToken,displayName:form.name}); }
-        const {data:su}=await supabase.auth.getSession(); await refresh(su.session?.user);
+      if(u&&!u.isAnonymous){const session=await sosApi("/api/sos-session");if(current!==generation.current)return;setProfile(session.profile);setTenant(session.tenant);}
+    }catch(e:any){if(current===generation.current)setErr(e.message);}
+    finally{if(current===generation.current)setLoading(false);}
+  }
+  useEffect(()=>{let stop=()=>{};try{stop=onAuthStateChanged(firebaseServices().auth,u=>{void refresh(u);});}catch(e:any){setErr(e.message);setLoading(false);}fetch("/api/integrations-status").then(r=>r.json()).then(setInteg).catch(()=>{});return()=>{generation.current++;stop();};},[]);
+  async function submit(e:any){e.preventDefault();setErr("");setBusy(true);
+    try{
+      const {auth}=firebaseServices();let u:User;
+      if(kind==="signin"){u=(await signInWithEmailAndPassword(auth,form.email,form.password)).user;}
+      else{
+        try{u=(await createUserWithEmailAndPassword(auth,form.email,form.password)).user;}
+        catch(e:any){if(e.code!=="auth/email-already-in-use")throw e;u=(await signInWithEmailAndPassword(auth,form.email,form.password)).user;}
+        if(kind==="commercial")await sosApi("/api/register-commercial",{companyName:form.company,displayName:form.name});
+        if(kind==="commercial_driver"||kind==="consumer_driver")await sosApi("/api/register-driver",{role:kind,fullName:form.name,phone:form.phone,truckClass:form.truckClass,vehicleType:form.vehicleType,hasTrailerDefault:form.hasTrailer});
+        if(kind==="invite"){await u.reload();if(!u.emailVerified){await sendEmailVerification(u);throw Error("Verification email sent. Verify your email, then return to this invitation.");}await u.getIdToken(true);await sosApi("/api/accept-invite",{token:inviteToken,displayName:form.name});}
       }
-    }catch(e:any){ setErr(e.message); } finally{ setBusy(false); }
+      await refresh(u);
+    }catch(e:any){setErr(e.message);}finally{setBusy(false);}
   }
-  async function signOut(){ await mirrorFirebaseSignOut(); await supabase.auth.signOut(); setUser(null); setProfile(null); }
-  async function setupSuper(){ try{ await api("/api/setup-super",{displayName:form.name}); const {data}=await supabase.auth.getSession(); await refresh(data.session?.user); }catch(e:any){ setErr(e.message);} }
-  async function deleteAccount(){ if(!confirm("Delete your account and profile? This cannot be undone.")) return; try{ await api("/api/delete-account",{}); await supabase.auth.signOut(); }catch(e:any){ setErr(e.message);} }
-  const DEV_SWITCHER = ((import.meta as any).env?.VITE_DEV_ROLE_SWITCHER)==="true";
-  async function devLogin(role:string,path:string){
-    setErr(""); setBusy(true);
-    try{
-      const r=await fetch("/api/dev-login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({role})});
-      const j:any=await r.json(); if(!r.ok) throw new Error(j.error||"Dev sign-in failed");
-      const {error}=await supabase.auth.setSession({access_token:j.access_token,refresh_token:j.refresh_token});
-      if(error) throw error;
-      const {data:su}=await supabase.auth.getSession(); await refresh(su.session?.user);
-      window.location.href=j.path||path;
-    }catch(e:any){ setErr(e.message); } finally{ setBusy(false); }
-  }
+  async function signOut(){await fbSignOut(firebaseServices().auth);await refresh(null);}
+  async function deleteAccount(){if(!confirm("Remove your SOS profile? Your shared VelozOS Firebase account will remain."))return;try{await sosApi("/api/delete-account");await signOut();}catch(e:any){alert(e.message);}}
 
   if(loading) return <div className="min-h-screen bg-[#F3F5F9] flex items-center justify-center"><img src="/icon.png" className="h-16 w-16 rounded-xl" alt="Veloz SOS"/></div>;
 
@@ -69,7 +49,6 @@ export function AppShell({mode}:{mode:"console"|"driver"}){
         <div className="flex justify-center"><LogoFull className="w-64 max-w-full"/></div>
         <form onSubmit={submit} className="bg-white rounded-lg shadow-xl p-6 mt-6 space-y-3">
           <h1 className="text-xl font-extrabold text-[#0F172A]">{kind==="commercial"?"Register your carrier — $0/month":kind==="commercial_driver"?"Truck driver — free sign-up":kind==="consumer_driver"?"Regular driver — free sign-up":kind==="invite"?"Accept your invitation":"Sign in to Veloz SOS"}</h1>
-          <p className="text-xs text-slate-400">Nobody can sign themselves up as HQ, state or county. Those accounts are invite-only.</p>
           {err&&<p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md p-2">{err}</p>}
           {kind!=="signin"&&<><div><label className={labelCls}>Your name</label><input className={inputCls} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} required/></div>
           {kind==="commercial"&&<div><label className={labelCls}>Company name</label><input className={inputCls} value={form.company} onChange={e=>setForm({...form,company:e.target.value})} required/></div>}
@@ -83,7 +62,6 @@ export function AppShell({mode}:{mode:"console"|"driver"}){
           </>}</>}
           <div><label className={labelCls}>Email</label><input className={inputCls} type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} required/></div>
           <div><label className={labelCls}>Password</label><input className={inputCls} type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} required/></div>
-          <p className="text-[11px] text-slate-400">Accounts are invite-only — HQ emails each one-time link.</p>
                     <Btn type="submit" className="w-full py-2.5" disabled={busy}>{busy?"Please wait…":kind==="signin"?"Sign in":kind==="commercial"?"Create carrier account":kind==="commercial_driver"?"Create driver account — free":kind==="consumer_driver"?"Create driver account — free":"Accept invite & create account"}</Btn>
           {kind==="signin"&&<div className="space-y-2 pt-1">
             <button type="button" onClick={()=>setKind("commercial_driver")} className="w-full bg-[#0F172A] text-white rounded-md py-2.5 font-semibold">I'm a truck driver (owner-operator) — sign up free</button>
@@ -95,19 +73,8 @@ export function AppShell({mode}:{mode:"console"|"driver"}){
             <button type="button" className="text-[#2563EB] font-semibold" onClick={()=>setKind(kind==="signin"?"commercial":"signin")}>{kind==="signin"?"New carrier? Register free":"Back to sign in"}</button>
             {kind==="signin"&&<a href="/register-vendor" className="text-[#2563EB] font-semibold">Register a tow shop →</a>}
           </div>
-          {user&&!profile&&<div className="border-t pt-3"><p className="text-xs text-slate-500">Signed in but no profile yet. First time only:</p><Btn color="navy" className="w-full mt-2" onClick={setupSuper}>Create first HQ admin (one-time)</Btn></div>}
+          {user&&!profile&&<div className="border-t pt-3"><p className="text-xs text-slate-500">Signed in to Firebase as {user.email}. If you do not have a SOS profile, register as a driver or carrier, or contact HQ for administrative access.</p><button type="button" className="underline text-sm" onClick={signOut}>Sign out</button></div>}
         </form>
-        {DEV_SWITCHER&&<details className="mt-4 bg-white/5 border border-white/15 rounded-lg text-slate-200">
-          <summary className="px-4 py-2.5 text-xs font-bold cursor-pointer select-none">Founder / Dev Role Switcher — demo logins (hide before launch)</summary>
-          <div className="px-4 pb-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button type="button" disabled={busy} onClick={()=>devLogin("super_admin","/hq/command-center")} className="bg-[#EF4444] text-white rounded-md py-2 px-3 text-sm font-semibold text-left">HQ Command Center<br/><span className="text-[11px] font-normal opacity-80">super_admin · full access</span></button>
-            <button type="button" disabled={busy} onClick={()=>devLogin("state_admin","/state/command-center")} className="bg-[#2563EB] text-white rounded-md py-2 px-3 text-sm font-semibold text-left">State Master Console<br/><span className="text-[11px] font-normal opacity-80">state_admin · Nevada DOT</span></button>
-            <button type="button" disabled={busy} onClick={()=>devLogin("county_admin","/county/command-center")} className="bg-white text-[#0F172A] rounded-md py-2 px-3 text-sm font-semibold text-left">County Sub-Tenant<br/><span className="text-[11px] font-normal opacity-80">county_admin · Clark County</span></button>
-            <button type="button" disabled={busy} onClick={()=>devLogin("dispatcher","/fleet/dashboard")} className="bg-white/10 border border-white/25 text-white rounded-md py-2 px-3 text-sm font-semibold text-left">Commercial Carrier Dispatcher<br/><span className="text-[11px] font-normal opacity-80">dispatcher · Demo Fleet</span></button>
-            <p className="sm:col-span-2 text-[11px] text-slate-400">One-click sign-in to seeded demo accounts. Public sign-ups still cannot self-assign HQ, state or county roles — RLS and profile guards remain enforced. Turn the flag off before public launch.</p>
-          </div>
-        </details>}
-        {user&&<p className="text-center text-slate-300 text-xs mt-4">Signed in as {user.email} without a profile — choose “Create first HQ admin” above if no HQ admin exists yet, otherwise ask HQ for an invite.</p>}
       </div></div>;
   }
   if(profile.role==="driver"||profile.role==="commercial_driver"||profile.role==="consumer_driver") return <DriverSos profile={profile} onSignOut={signOut}/>;

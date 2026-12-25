@@ -1,7 +1,8 @@
-import { createClient } from "@supabase/supabase-js";
-const url = import.meta.env.VITE_SUPABASE_URL as string;
-const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
-export const supabase = createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+import {firebaseServices} from "./firebase";
+import {Query,errorResult} from "./sos-query";
+export async function token(){const {auth}=firebaseServices();await auth.authStateReady();return auth.currentUser&&!auth.currentUser.isAnonymous?await auth.currentUser.getIdToken():null;}
+export async function sosApi(path:string,body:unknown={}){const tk=await token();if(!tk)throw Error("Sign in required");const r=await fetch(path,{method:"POST",headers:{Authorization:"Bearer "+tk,"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({error:"SOS server unavailable"}));if(!r.ok)throw Error(j.error||"SOS server unavailable");return j;}
+export const sosData={from:(t:string)=>new Query(t,async spec=>{try{return await sosApi("/api/sos-data",spec);}catch(e:any){return errorResult(e.message);}}),auth:{getSession:async()=>({data:{session:{access_token:await token()}}})}};
 export type Role = "super_admin"|"state_admin"|"county_admin"|"dispatcher"|"driver"|"vendor"|"commercial_driver"|"consumer_driver";
 export interface Profile { id:string; email:string|null; display_name:string|null; full_name?:string|null; phone?:string|null; truck_class?:string|null; vehicle_type?:string|null; has_trailer_default?:boolean; role:Role; tenant_id:string|null; vendor_id:string|null; patrol_unit_id:string|null; email_verified:boolean }
 export interface Tenant { id:string; name:string; tenant_type:string; parent_tenant_id:string|null; status:string; label:string|null; corridor_bounds:any; monthly_sub_rate:number; vesn_overflow_enabled:boolean; state_code:string|null; billing_type:string|null; flat_monthly:number|null; base_monthly:number|null; per_county_fee_veloz:number|null; setup_fee:number; setup_fee_invoiced:boolean; payment_terms_days:number; po_number:string|null; stripe_customer_id:string|null; default_payment_method:string|null; card_brand:string|null; card_last4:string|null }
