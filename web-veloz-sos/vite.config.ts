@@ -1,13 +1,12 @@
 import path from "path";
 
-import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
-// Vercel sets VERCEL during its builds. Everywhere else (rork.app) builds a Cloudflare Worker.
+// Vercel supplies this environment flag at build time. Nitro is the only hosting runtime.
 const onVercel = Boolean(process.env.VERCEL);
 
 // Browser-safe values (they ship in the page either way), used when the Vercel project does not set them.
@@ -18,23 +17,21 @@ if (onVercel) {
   process.env.VITE_FIREBASE_APP_ID ||= "1:516870994246:web:87b4ac2753fa4f5707cd47";
 }
 
-// https://tanstack.com/start/latest/docs/framework/react/guide/hosting#cloudflare-workers
 export default defineConfig({
   server: {
     host: "::",
     port: 8080,
   },
   // tanstackStart() must come before react().
-  plugins: onVercel
-    ? [tanstackStart(), nitro(), react(), tailwindcss()]
-    : [cloudflare({ viteEnvironment: { name: "ssr" } }), tanstackStart(), react(), tailwindcss()],
+  plugins: [tanstackStart(), nitro(), react(), tailwindcss()],
   environments: {
     ssr: { build: { minify: true, rolldownOptions: { output: { keepNames: true } } } },
   },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
-      ...(onVercel ? { "cloudflare:workers": path.resolve(import.meta.dirname, "./src/server/vercel-env.ts") } : {}),
+      // Compatibility alias for legacy server imports; resolve to Node/Vercel, never Cloudflare.
+      "cloudflare:workers": path.resolve(import.meta.dirname, "./src/server/vercel-env.ts"),
     },
   },
   // Expose both VITE_* (Vite default) and EXPO_PUBLIC_* (Rork's cross-platform
