@@ -1,19 +1,20 @@
 import path from "path";
 
-import { nitro } from "nitro/vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// TanStack Start uses Nitro to emit Vercel Functions and static assets.
+// https://tanstack.com/start/latest/docs/framework/react/guide/hosting#cloudflare-workers
 export default defineConfig({
   server: {
     host: "::",
     port: 8080,
   },
-  // Keep TanStack Start before Nitro and React so server routes are included.
-  plugins: [tanstackStart(), nitro(), react(), tailwindcss()],
+  // The app builds to one Cloudflare Worker (server rendering, server functions, API routes) plus its static
+  // files. tanstackStart() must come before react().
+  plugins: [cloudflare({ viteEnvironment: { name: "ssr" } }), tanstackStart(), react(), tailwindcss()],
   environments: {
     ssr: { build: { minify: true, rolldownOptions: { output: { keepNames: true } } } },
   },

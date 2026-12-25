@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
-function getEnv(name:string){ return process.env[name]; }
+// @ts-ignore - provided by the Cloudflare Vite plugin in the worker
+import { env as cfEnv } from "cloudflare:workers";
+function getEnv(name:string){ try{ const e:any=cfEnv||{}; if(e[name]) return e[name]; }catch{} return (process.env as any)?.[name]; }
 export function publicUrl(){ return getEnv("VITE_SUPABASE_URL")||getEnv("EXPO_PUBLIC_SUPABASE_URL")||""; }
 export function anonKey(){ return getEnv("VITE_SUPABASE_ANON_KEY")||getEnv("EXPO_PUBLIC_SUPABASE_ANON_KEY")||""; }
 export function serviceClient(){ const k=getEnv("SUPABASE_SERVICE_ROLE_KEY"); const url=publicUrl(); if(!url) throw new Error("Backend not configured"); return createClient(url, k||anonKey(), {auth:{persistSession:false}}); }
