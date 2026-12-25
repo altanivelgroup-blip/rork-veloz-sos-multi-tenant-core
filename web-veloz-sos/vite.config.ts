@@ -25,11 +25,23 @@ export default defineConfig({
     port: 8080,
   },
   // tanstackStart() must come before react().
+  // firebase-admin pulls in jwks-rsa, which require()s the ESM-only jose package. On Vercel that crashes
+  // every page load with ERR_REQUIRE_ESM before anything renders. Bundle all three into the SSR/Nitro
+  // output (never leave them external) so the server never require()s jose at runtime.
+  ssr: { noExternal: ["jose", "jwks-rsa", "jwksrsa", "firebase-admin"] },
   plugins: onVercel
-    ? [tanstackStart(), nitro(), react(), tailwindcss()]
+    ? [
+        tanstackStart(),
+        nitro({ noExternals: ["jose", "jwks-rsa", "jwksrsa", "firebase-admin"] }),
+        react(),
+        tailwindcss(),
+      ]
     : [cloudflare({ viteEnvironment: { name: "ssr" } }), tanstackStart(), react(), tailwindcss()],
   environments: {
-    ssr: { build: { minify: true, rolldownOptions: { output: { keepNames: true } } } },
+    ssr: {
+      build: { minify: true, rolldownOptions: { output: { keepNames: true } } },
+      resolve: { noExternal: ["jose", "jwks-rsa", "jwksrsa", "firebase-admin"] },
+    },
   },
   resolve: {
     alias: {

@@ -31,6 +31,11 @@ app also needs server rendering and API routes.
 The same code also serves https://veloz-sos-multi-tenant-core.rork.app/ as a Cloudflare Worker;
 `vite.config.ts` picks the Vercel build only when Vercel runs it.
 
+`vite.config.ts` forces `jose`, `jwks-rsa` and `firebase-admin` to bundle into the
+Vercel server output (`ssr.noExternal` + Nitro `noExternals`). Left external, jwks-rsa's
+CommonJS `require()` of the ESM-only `jose` crashes every page load with `ERR_REQUIRE_ESM`
+(HTTP 500). Do not remove those lists, and do not rely on `NODE_OPTIONS`.
+
 **Required on Vercel:** `SUPABASE_SERVICE_ROLE_KEY` (secret, Production and Preview). Without it guest SOS,
 dispatch and vendor registration fail there. Copy it from the project's environment variables in Rork.
 
