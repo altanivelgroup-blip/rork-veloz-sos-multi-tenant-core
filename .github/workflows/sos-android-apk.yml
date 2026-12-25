@@ -24,6 +24,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - uses: android-actions/setup-android@v3
       - name: Install Android SDK
         run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
       - name: Build Android test APK
@@ -33,7 +34,8 @@ jobs:
           mkdir -p apk-output
           cp android-apk/app/build/outputs/apk/debug/app-debug.apk apk-output/Veloz-SOS-test.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose apk-output/Veloz-SOS-test.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging apk-output/Veloz-SOS-test.apk | head -n 8
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging apk-output/Veloz-SOS-test.apk > /tmp/veloz-apk-badging.txt
+          sed -n '1,8p' /tmp/veloz-apk-badging.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Veloz-SOS-test-APK
